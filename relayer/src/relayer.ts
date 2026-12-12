@@ -200,7 +200,12 @@ async function ensureGame(label: string, mode: "live" | "replay", white: string,
   const state = loadState();
   const stateKey = `${mode}:${label}`;
   if (state[stateKey]) {
-    const g = await qjson<GameView>(`GameJSON(${state[stateKey]})`).catch(() => null);
+    // Only a realm answer ("kibitz: ...", e.g. unknown game) means start a new
+    // game. A network failure must not: that would open a duplicate game.
+    const g = await qjson<GameView>(`GameJSON(${state[stateKey]})`).catch((e: Error) => {
+      if (/kibitz: /.test(e.message)) return null;
+      throw e;
+    });
     if (g && g.status === "live") {
       log(`resuming game #${g.id} (${label}) at ply ${g.ply}`);
       return g.id;
