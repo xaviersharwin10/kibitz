@@ -33,6 +33,9 @@ export default function KibitzApp() {
   const [recent, setRecent] = useState<Market[]>([]);
   const [board, setBoard] = useState<Leaderboard | null>(null);
   const [addr, setAddr] = useState<string | null>(null);
+  // window.adena only exists in the browser (and the extension may inject it
+  // late), so read it after mount; reading it during render breaks hydration.
+  const [walletFound, setWalletFound] = useState(false);
   const [balance, setBalance] = useState<number | null>(null);
   const [claims, setClaims] = useState<Claimable[]>([]);
   const [pick, setPick] = useState<number | null>(null);
@@ -76,6 +79,12 @@ export default function KibitzApp() {
     const [b, c] = await Promise.all([api.balance(a), api.claimable(a)]);
     setBalance(b);
     setClaims(c);
+  }, []);
+
+  useEffect(() => {
+    const check = () => setWalletFound(hasAdena());
+    const ts = [0, 1000, 3000].map((ms) => setTimeout(check, ms));
+    return () => ts.forEach(clearTimeout);
   }, []);
 
   // Polling loops.
@@ -203,7 +212,7 @@ export default function KibitzApp() {
               </span>
             ) : (
               <button onClick={onConnect} className="rounded-md bg-emerald-600 px-3 py-1.5 font-semibold hover:bg-emerald-500">
-                {hasAdena() ? "Connect Adena" : "Connect wallet"}
+                {walletFound ? "Connect Adena" : "Connect wallet"}
               </button>
             )}
           </div>
