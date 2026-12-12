@@ -9,9 +9,29 @@ import { config, keyPassword } from "./config.ts";
 const log = (...a: unknown[]) => console.log(new Date().toISOString(), "[chain]", ...a);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+// Public testnet RPC nodes sometimes hang a request or drop it for a minute.
+// Reads are idempotent, so every query gets a deadline and is retried with
+// backoff; only an error raised by the realm itself is final.
+const QUERY_TIMEOUT_MS = 15_000;
+const QUERY_ATTEMPTS = 8;
+
 async function abciQuery(path: string, data: string): Promise<string> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await abciQueryOnce(path, data);
+    } catch (e) {
+      const msg = (e as Error).message;
+      if (/kibitz: /.test(msg) || attempt >= QUERY_ATTEMPTS) throw e;
+      const wait = Math.min(1000 * 2 ** (attempt - 1), 15_000);
+      log(`query ${path} failed (${msg.slice(0, 120)}); retry ${attempt}/${QUERY_ATTEMPTS - 1} in ${wait}ms`);
+      await sleep(wait);
+    }
+  }
+}
+
+async function abciQueryOnce(path: string, data: string): Promise<string> {
   const url = `${config.rpc}/abci_query?path=${encodeURIComponent(JSON.stringify(path))}&data=${encodeURIComponent(Buffer.from(data).toString("base64"))}`;
-  const res = await fetch(url);
+  const res = await fetch(url, { signal: AbortSignal.timeout(QUERY_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`abci_query ${path}: HTTP ${res.status}`);
   const body = (await res.json()) as any;
   if (body.error) throw new Error(`abci_query ${path}: ${JSON.stringify(body.error)}`);
