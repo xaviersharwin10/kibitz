@@ -57,6 +57,7 @@ type Props = {
   myCall?: Call;
   myStake?: Bettor;
   agents: Bettor[];
+  showAI: boolean;
   onConnect: () => void;
   onBet: () => void;
   onFreeCall: () => void;
@@ -66,8 +67,8 @@ export function CallPanel(p: Props) {
   const m = p.market;
   const settled = m.status === "reported" || m.status === "resolved";
   const callers = m.bettors.length;
-  const engineTop = topPick(p.agents.find((a) => a.name === "Stockfish"));
-  const aiTop = topPick(p.agents.find((a) => a.name === "Intuition"));
+  const engineTop = p.showAI ? topPick(p.agents.find((a) => a.name === "Stockfish")) : -1;
+  const aiTop = p.showAI ? topPick(p.agents.find((a) => a.name === "Intuition")) : -1;
   const crowdTop = m.total > 0 ? m.outcomes.reduce((b, o, i) => (o.pool > m.outcomes[b].pool ? i : b), 0) : -1;
   const myOutcomes = new Set<number>();
   p.myStake?.amounts.forEach((a, i) => a > 0 && myOutcomes.add(i));

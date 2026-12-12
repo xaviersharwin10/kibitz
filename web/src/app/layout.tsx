@@ -22,7 +22,7 @@ const fraunces = Fraunces({
 export const metadata: Metadata = {
   title: "Kibitz · Call the next move",
   description:
-    "Watch world-class chess and call the grandmaster's next move before the clock runs out. Beat Stockfish and an AI to win the pool. Live on Gno.land.",
+    "Watch world-class chess and call the grandmaster's next move before the clock runs out. Back the right move and win the pool. Live on Gno.land.",
 };
 
 export const viewport: Viewport = {

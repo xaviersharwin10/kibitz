@@ -3,7 +3,7 @@
 const STEPS = [
   { n: "1", title: "Watch", text: "World-class chess, move by move." },
   { n: "2", title: "Call it", text: "Drag a piece or tap the move you expect." },
-  { n: "3", title: "Beat the machines", text: "Out-read Stockfish and an AI, take the pool." },
+  { n: "3", title: "Win the pool", text: "Right call? Split the pot with everyone who saw it." },
 ];
 
 /** First-visit welcome: what this is, in five seconds, without pushing the board off screen. */

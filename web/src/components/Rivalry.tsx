@@ -59,8 +59,9 @@ function Side({ label, emoji, color, wins, markets, pnl, rate, right }: {
   );
 }
 
-export function LeaderTable({ lb, me }: { lb: Leaderboard; me: string | null }) {
-  const top = [...lb.players].sort((a, b) => b.pnl - a.pnl).slice(0, 8);
+export function LeaderTable({ lb, me, showAI }: { lb: Leaderboard; me: string | null; showAI: boolean }) {
+  // With AI insights off, the seeding agents are market plumbing, not players.
+  const top = lb.players.filter((p) => showAI || !p.agent).sort((a, b) => b.pnl - a.pnl).slice(0, 8);
   return (
     <div className="glass rounded-2xl p-5">
       <div className="mb-3 flex items-baseline justify-between">
@@ -68,13 +69,13 @@ export function LeaderTable({ lb, me }: { lb: Leaderboard; me: string | null }) 
         <span className="text-xs text-white/40">profit in GNOT</span>
       </div>
       {top.length === 0 ? (
-        <p className="text-sm text-white/50">No one on the board yet.</p>
+        <p className="text-sm text-white/50">No one on the board yet. Make the first call.</p>
       ) : (
         <ol className="space-y-1.5">
           {top.map((p, i) => (
             <li key={p.addr} className={`flex items-center gap-3 rounded-lg px-2.5 py-2 ${p.addr === me ? "bg-gold/10 ring-1 ring-gold/40" : "bg-white/[0.02]"}`}>
               <span className={`w-5 text-center font-mono text-sm font-bold ${i === 0 ? "text-gold" : "text-white/40"}`}>{i + 1}</span>
-              <span className="text-lg">{p.agent ? "🤖" : "🧠"}</span>
+              {showAI && <span className="text-lg">{p.agent ? "🤖" : "🧠"}</span>}
               <span className="min-w-0 flex-1 truncate text-sm font-semibold text-white">
                 {p.name || shortAddr(p.addr)}{p.addr === me && <span className="ml-1.5 text-xs text-gold">you</span>}
               </span>
