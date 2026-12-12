@@ -1,0 +1,196 @@
+// Talking to the realm: read-only queries over RPC (vm/qeval) and
+// transactions signed with gnokey (shelled out, keys stay in gnokey's
+// encrypted keybase). Transactions from the same key are serialized so
+// account sequence numbers never collide; failures retry with backoff.
+
+import { execFileSync, spawn } from "node:child_process";
+import { config, keyPassword } from "./config.ts";
+
+const log = (...a: unknown[]) => console.log(new Date().toISOString(), "[chain]", ...a);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function abciQuery(path: string, data: string): Promise<string> {
+  const url = `${config.rpc}/abci_query?path=${encodeURIComponent(JSON.stringify(path))}&data=${encodeURIComponent(Buffer.from(data).toString("base64"))}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`abci_query ${path}: HTTP ${res.status}`);
+  const body = (await res.json()) as any;
+  if (body.error) throw new Error(`abci_query ${path}: ${JSON.stringify(body.error)}`);
+  const r = body.result.response.ResponseBase;
+  if (r.Error) throw new Error(`abci_query ${path}: ${(r.Log || JSON.stringify(r.Error)).split("\n")[0]}`);
+  return Buffer.from(r.Data ?? "", "base64").toString("utf8");
+}
+
+/** Evaluates an expression in the realm, e.g. qeval("GameJSON(1)"), returning the raw string result. */
+export async function qeval(expr: string): Promise<string> {
+  const out = await abciQuery("vm/qeval", `${config.realm}.${expr}`);
+  // qeval formats results as ("...go-quoted..." string)
+  const m = out.match(/^\("((?:[^"\\]|\\.)*)" string\)/s);
+  if (!m) throw new Error(`qeval ${expr}: unexpected result ${out.slice(0, 200)}`);
+  return JSON.parse(`"${m[1]}"`);
+}
+
+/** qeval for the realm's *JSON() views. */
+export async function qjson<T = any>(expr: string): Promise<T> {
+  return JSON.parse(await qeval(expr)) as T;
+}
+
+export async function render(path: string): Promise<string> {
+  return abciQuery("vm/qrender", `${config.realm}:${path}`);
+}
+
+export async function balance(addr: string): Promise<bigint> {
+  const out = await abciQuery("bank/balances/" + addr, "");
+  const m = JSON.parse(out || '""').match(/(\d+)ugnot/);
+  return m ? BigInt(m[1]) : 0n;
+}
+
+export type TxResult = { ok: true; gasUsed: number; storageFee: number; data: string; hash: string };
+
+// Gas budgets per function. The fee is gasWanted at the network minimum
+// price, so tight budgets keep the relayer cheap.
+const GAS: Record<string, number> = {
+  CreateGame: 40_000_000,
+  OpenMarket: 60_000_000,
+  ReportMove: 80_000_000, // checkmate detection generates all replies
+  EndGame: 40_000_000,
+  Bet: 30_000_000,
+  BetWithNote: 30_000_000,
+  Claim: 30_000_000,
+  SetName: 20_000_000,
+  SetRelayer: 20_000_000,
+  SetParams: 20_000_000,
+  RegisterAgent: 20_000_000,
+  SetPaused: 20_000_000,
+  VoidMarket: 40_000_000,
+  DecideDispute: 30_000_000,
+  Dispute: 30_000_000,
+};
+
+/** Resolve settles every bettor in one loop: budget grows with bettor count. */
+export function resolveGas(bettors: number): number {
+  return 25_000_000 + bettors * 4_000_000;
+}
+
+const queues = new Map<string, Promise<unknown>>();
+
+/** Calls a realm function as keyName. Serialized per key, retried on transient errors. */
+export function call(
+  keyName: string,
+  func: string,
+  args: (string | number | boolean)[],
+  opts: { send?: string; gas?: number; retries?: number } = {},
+): Promise<TxResult> {
+  const prev = queues.get(keyName) ?? Promise.resolve();
+  const next = prev.catch(() => {}).then(() => callNow(keyName, func, args, opts));
+  queues.set(keyName, next);
+  return next;
+}
+
+// Errors that will not go away on retry: the realm rejected the call.
+// ("invalid sequence" is deliberately not here: it is transient.)
+const KEYBASE_LOCKED = /error initializing DB: resource temporarily unavailable/;
+const PERMANENT = /kibitz: |insufficient funds|unauthorized|out of gas|does not exist/i;
+
+async function callNow(
+  keyName: string,
+  func: string,
+  args: (string | number | boolean)[],
+  opts: { send?: string; gas?: number; retries?: number },
+): Promise<TxResult> {
+  const gas = opts.gas ?? GAS[func] ?? 50_000_000;
+  const fee = Math.ceil((gas / 1000) * config.gasPricePer1000);
+  const argv = [
+    "maketx", "call",
+    "-pkgpath", config.realm,
+    "-func", func,
+    ...args.flatMap((a) => ["-args", String(a)]),
+    "-gas-fee", `${fee}ugnot`,
+    "-gas-wanted", String(gas),
+    "-max-deposit", config.maxDeposit,
+    "-chainid", config.chainId,
+    "-remote", config.rpc,
+    "-home", config.gnoHome,
+    "-insecure-password-stdin",
+    ...(opts.send ? ["-send", opts.send] : []),
+    keyName,
+  ];
+  const retries = opts.retries ?? 4;
+  for (let attempt = 0; ; attempt++) {
+    let { code, out } = await run(config.gnokey, argv, keyPassword(keyName) + "\n");
+    // gnokey's keybase is a single-process LevelDB: when the relayer and
+    // agents sign at the same moment one of them fails to open it. That
+    // happens before anything is signed or sent, so just try again.
+    for (let i = 0; i < 40 && KEYBASE_LOCKED.test(out); i++) {
+      await sleep(250 + Math.random() * 750);
+      ({ code, out } = await run(config.gnokey, argv, keyPassword(keyName) + "\n"));
+    }
+    if (code === 0 && /OK!/.test(out)) {
+      const num = (re: RegExp) => Number(out.match(re)?.[1] ?? 0);
+      const res: TxResult = {
+        ok: true,
+        gasUsed: num(/GAS USED:\s+(\d+)/),
+        storageFee: num(/STORAGE FEE:\s+(\d+)ugnot/),
+        data: out.match(/^\(([^\n]*)\)\s*$/m)?.[1] ?? "",
+        hash: out.match(/TX HASH:\s+(\S+)/)?.[1] ?? "",
+      };
+      log(`${keyName} ${func}(${args.join(", ")}) ok gas=${res.gasUsed} storage=${res.storageFee}ugnot`);
+      return res;
+    }
+    const msg = extractError(out);
+    if (PERMANENT.test(msg) || attempt >= retries) {
+      throw new TxError(func, msg);
+    }
+    const wait = 1500 * 2 ** attempt;
+    log(`${keyName} ${func} failed (${msg}); retry ${attempt + 1}/${retries} in ${wait}ms`);
+    await sleep(wait);
+  }
+}
+
+export class TxError extends Error {
+  func: string;
+  reason: string;
+  constructor(func: string, reason: string) {
+    super(`${func}: ${reason}`);
+    this.func = func;
+    this.reason = reason;
+  }
+}
+
+function extractError(out: string): string {
+  const realm = out.match(/kibitz: [^\n"]*/);
+  if (realm) return realm[0];
+  // gnokey prints "--= Error =--" then "Data: <the actual reason>".
+  const data = out.match(/^Data:\s*(.+)$/m)?.[1];
+  if (data) return data.trim().slice(0, 300);
+  const line = out.split("\n").find((l) => /error|panic|Error/.test(l) && !/--= ?\/?Error/.test(l));
+  return (line ?? out.trim().split("\n").pop() ?? "unknown error").trim().slice(0, 300);
+}
+
+function run(bin: string, argv: string[], stdin: string): Promise<{ code: number; out: string }> {
+  return new Promise((resolve) => {
+    const p = spawn(bin, argv, { stdio: ["pipe", "pipe", "pipe"] });
+    let out = "";
+    p.stdout.on("data", (d) => (out += d));
+    p.stderr.on("data", (d) => (out += d));
+    p.on("close", (code) => resolve({ code: code ?? 1, out }));
+    p.on("error", (e) => resolve({ code: 1, out: String(e) }));
+    p.stdin.end(stdin);
+  });
+}
+
+/** Chain time (last block), in unix seconds. */
+export async function chainNow(): Promise<number> {
+  return (await qjson<{ now: number }>("ParamsJSON()")).now;
+}
+
+/** Output of `gnokey list`, retrying while another process holds the keybase lock. */
+export function listKeys(): string {
+  for (let i = 0; ; i++) {
+    try {
+      return execFileSync(config.gnokey, ["list", "-home", config.gnoHome], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    } catch (e) {
+      if (i >= 40 || !KEYBASE_LOCKED.test(String((e as { stderr?: string }).stderr ?? e))) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250 + Math.random() * 750);
+    }
+  }
+}
