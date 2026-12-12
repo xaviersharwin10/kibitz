@@ -1,0 +1,48 @@
+Kibitz
+Copyright (C) 2026 The Kibitz contributors
+
+Kibitz is free software: you can redistribute it and/or modify it under the
+terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version. See LICENSE for the full text.
+
+This program is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE.
+
+-------------------------------------------------------------------------------
+Third-party code and credits
+-------------------------------------------------------------------------------
+
+1. GnoChess chess engine
+   Source:   https://github.com/gnolang/gnochess (directory package/)
+   Commit:   99d9d49c34b6f70a9d9e302aad17b20adae6efec (2024-02-14)
+   Author:   Morgan Bazalgette and the GnoChess contributors
+   License:  GNU GPL v3.0
+   Used in:  gno/p/kibitz/chess/          (engine.gno, engine_test.gno)
+             gno/p/kibitz/chess/zobrist/  (zobrist.gno, zobrist_test.gno)
+             third_party/gnochess/zobrist_rands.go (generator for the
+             Zobrist constants; build-ignored Go program, kept as source)
+   Changes:  Module paths moved to our namespace. engine.gno and
+             engine_test.gno were modified on 2026-12-05 to build on current
+             Gno (v1.8.1). Each change is marked with a "Kibitz:" comment, and
+             each modified file carries a dated modification notice. The
+             zobrist files are unmodified apart from their module path
+             (gnomod.toml).
+   The engine's FEN-decoding test helper is adapted by its original author from
+   notnil/chess (https://github.com/notnil/chess), as noted in
+   engine_test.gno. Copyright (c) 2015 Logan Spears, MIT License; full text
+   in third_party/notnil-chess-LICENSE.txt.
+
+2. Data and services (not redistributed code)
+   - Lichess broadcast API (https://lichess.org/api) provides the live and
+     historical game PGNs (World Chess Championship 2026 broadcast).
+
+3. npm dependencies (installed by npm, not vendored in this repository)
+   - stockfish 17.1.0 (stockfish.js by Nathan Rugg, a WebAssembly build of
+     Stockfish by the Stockfish developers), GPL-3.0.
+     https://github.com/nmrugg/stockfish.js, https://stockfishchess.org
+     Used by relayer/ (candidate moves) and agents/ (the Stockfish agent).
+   - chess.js 1.4.0 by Jeff Hlywa, BSD-2-Clause. PGN replay, SAN/UCI, FEN.
+   - react-chessboard 5.x by Ryan Gregory, MIT. Board in web/.
+   - Next.js (MIT), React (MIT), Tailwind CSS (MIT) in web/.

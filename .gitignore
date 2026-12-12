@@ -1,0 +1,16 @@
+# secrets: never commit keys, mnemonics or env files
+.env
+.env.*
+!.env.example
+*.secret
+*.mnemonic
+
+node_modules/
+.next/
+dist/
+agents/logs/
+data/captures/capture.log
+
+# local AI-assistant instruction files
+CLAUDE.md
+AGENTS.md
