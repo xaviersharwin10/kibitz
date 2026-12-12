@@ -1,0 +1,193 @@
+# Kibitz: call the next move
+
+**Per-move chess prediction markets on Gno.land.** While a grandmaster is
+thinking, you bet testnet GNOT on what their next move will be. A Stockfish
+agent and an LLM "intuition" agent bet on every market too, so you are always
+playing **against the machines**. The realm checks on-chain that every
+reported move is legal before it settles a market.
+
+![Kibitz web app on onyx-1](docs/img/web.png)
+
+- **Play (web):** run `web/` locally or open the hosted app (link in the submission)
+- **Play (gnoweb, no frontend needed):** <https://onyx.testnets.gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz>
+- **Network:** Gno.land testnet `onyx-1`. Testnet GNOT only.
+
+## Why per-move markets
+
+Prediction markets on chess usually ask one question per game: who wins? That
+question gets settled hours later, and the answer is mostly "draw". Kibitz asks
+a new question every move, *"what will they play now?"*, and settles it within
+a minute or two. A five-hour World Championship game turns into dozens of
+small, fast markets. That is what spectators do anyway: they *kibitz*, guessing
+the next move out loud. Kibitz lets them put a price on it and keeps score
+against Stockfish and an LLM.
+
+## How it works
+
+```
+Lichess broadcast (live PGN)          data/captures/*.pgn (replay)
+               \                          /
+                v                        v
+        ┌──────────── relayer (Node/TS) ─────────────┐
+        │ parse PGN → new ply → Stockfish top-3 →     │
+        │ OpenMarket / ReportMove / Resolve (gnokey)  │
+        └───────────────┬────────────────────────────┘
+                        │ txs
+                        v
+ ┌──────────── gno.land/r/<addr>/kibitz (realm) ─────────────┐      agents/ (Node/TS)
+ │ games, markets, bets, disputes, payouts, leaderboard,      │ <── Stockfish agent (stockfish wasm)
+ │ audit log, Render() → gnoweb pages with SVG board + odds   │ <── Intuition agent (Gemini)
+ │ imports:                                                   │     both place seed bets with notes
+ │   p/<addr>/kibitz/chess  FIDE-rules move validation, FEN   │
+ │   p/<addr>/kibitz/pool   parimutuel math (generic)         │
+ │   p/<addr>/kibitz/svg    FEN → SVG board, odds bars        │
+ └────────────────────────────────────────────────────────────┘
+                        ^  qeval / Render over RPC, txs via Adena
+                        │
+                 web/ (Next.js + Tailwind + react-chessboard)
+```
+
+### One market per ply
+
+1. **Open.** When it is a player's turn (from ply 16 on, so instant opening moves are skipped), the relayer asks Stockfish for its top 3 moves and calls `OpenMarket(game, ply, fen, candidates)`. The realm checks that the FEN matches **its own** stored position for the game and that every candidate is **legal** in it. The outcomes are those 3 moves plus **Other**.
+2. **Bet.** For a fixed window (default 60 s) anyone can call `Bet(market, outcome)` with GNOT attached. The agents bet in the same window and attach a short note ("SF d17: c4 +0.29").
+3. **Report.** When the real move arrives, the relayer calls `ReportMove(game, ply, uci)`. The realm **plays the move with its own chess engine**, refuses it if it is illegal, and updates the position. A report also tells the realm which outcome won.
+4. **Dispute window.** Anyone can dispute a report by posting a bond. The admin decides disputes (see Trust model).
+5. **Resolve and claim.** After the window anyone can call `Resolve`. Winners pull their payout with `Claim`. The realm never loops over sends.
+
+### Money
+
+Parimutuel, integer-only (`p/kibitz/pool`):
+`payout = stake × (pool − fee) / winning stake`, rounded down. The rounding
+dust is counted, never lost: the sum of payouts plus dust always equals the
+pool, which is unit-tested and shown on market pages. Fee is 0%. If nobody
+backed the winning move, everyone is refunded. `p/kibitz/pool` knows nothing
+about chess and can be reused by any realm that runs pooled markets.
+
+### Humans vs Machines
+
+The agents are ordinary bettors that the admin flagged as agents for
+display. The realm tracks P&L per player and per side, so the scoreboard
+compares humans and machines on the same markets.
+
+## Trust model (honest version)
+
+| What | Guarantee |
+| --- | --- |
+| Move legality | **On-chain.** Every candidate and every reported move is checked by the vendored GnoChess engine against the realm's own position. A relayer cannot report an illegal move or open a market on a position that is not the real game state. |
+| Which legal move was played | **Trusted relayer, plus a dispute window.** The relayer could report a legal move that was not played. Anyone can dispute with a bond during the window (default 10 min, 3 min on our onyx deployment for faster replays); in this MVP the **admin** decides disputes. |
+| Front-running | If a move is reported **before** the betting window closes, the market is **voided and refunded**: someone might have seen the move on a faster feed. Opening moves (before the start ply) get no market. |
+| Funds | Pull-based claims; checks-effects-interactions on every payout; the bettor count per market is capped (100) so settlement is bounded. |
+| Admin powers | Set relayer, params, pause, void a market (refund), decide disputes. Each one is written to a public audit log (`:audit`). |
+
+Roadmap to remove the trusted reporter: a quorum of independent reporters
+with bonds, then optimistic resolution where a dispute escalates to a vote.
+
+## On-chain (onyx-1)
+
+| Path | What |
+| --- | --- |
+| `gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz` | the realm |
+| `gno.land/p/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/chess` | chess engine (vendored GnoChess + UCI/FEN helpers) |
+| `gno.land/p/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/chess/zobrist` | Zobrist hashing for repetition detection |
+| `gno.land/p/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/pool` | parimutuel math |
+| `gno.land/p/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/svg` | SVG board and odds bars |
+
+gnoweb pages: `:` (home), `:game/{id}`, `:market/{id}`, `:leaderboard`, `:audit`.
+
+![gnoweb game page](docs/img/gnoweb-game.png)
+
+## How to play on onyx-1
+
+1. Install the [Adena](https://adena.app) wallet and create an account.
+2. Get testnet GNOT at <https://faucet.gno.land> (choose onyx-1).
+3. Open the web app and press **Connect Adena**. It switches Adena to onyx-1, adding the network if needed.
+4. When a market is open, pick a move, choose an amount, and **Bet**. The arrows on the board show the candidate moves.
+5. After the move is played and the dispute window passes, use **Claim** to collect your winnings.
+
+Without the web app you can do all of this from gnoweb: open a game page, click **Bet** next to a move, and send ugnot with the call.
+
+A replay of a 2026 World Championship game runs on onyx whenever we start
+one, and anyone can start their own on a local chain (below).
+
+## Run it locally
+
+Requirements: Go toolchain with `gno`, `gnodev` and `gnokey` (Gno v1.8.1), Node 22+.
+
+```bash
+# 1. Tests
+cd gno
+gno test ./p/kibitz/pool ./p/kibitz/svg ./r/kibitz
+gno test ./p/kibitz/chess        # includes 991 plies of WCC 2026 + perft (slow, ~4 min)
+
+# 2. Local chain with the realm
+gnodev local -C gno -paths gno.land/r/<your-g1-address>/kibitz \
+  -deploy-key <your-g1-address> -add-account <relayer-address>=1000000000000ugnot ...
+#    gnoweb at http://127.0.0.1:8888
+
+# 3. Relayer: point the realm at the relayer key, register agents, replay a game
+cd relayer && npm install
+KIBITZ_NETWORK=local node src/relayer.ts setup
+KIBITZ_NETWORK=local node src/relayer.ts replay ../data/captures/wcc2026-game-12-vRbnvNEi.pgn \
+  --start-ply 30 --window 60 --min 75 --max 120
+
+# 4. Agents (in two more terminals)
+cd agents && npm install
+KIBITZ_NETWORK=local node src/agent.ts sf
+KIBITZ_NETWORK=local GEMINI_API_KEY=... node src/agent.ts llm
+
+# 5. Web
+cd web && npm install
+NEXT_PUBLIC_KIBITZ_RPC=http://127.0.0.1:26657 NEXT_PUBLIC_KIBITZ_CHAIN_ID=dev npm run dev
+```
+
+The realm path in `gno/r/kibitz/gnomod.toml` (and `realmLink` in
+`render.gno`) uses the deployer's address namespace. Change it to yours
+when you deploy under another key. Settings are listed in `.env.example`
+and `web/.env.example`. Node does not read `.env` by itself: use
+`node --env-file=../.env ...`.
+
+**Live mode** follows a Lichess broadcast round:
+`node src/relayer.ts live <roundId>`. `scripts/capture.ts` records a
+broadcast's raw stream with timestamps to `data/captures/`. The 12 captured
+WCC 2026 games there are what replays use.
+
+**Crash safety.** All progress lives on chain. On restart (with `--game-id`)
+the relayer reads the game's ply and open market from the realm and
+continues. The realm refuses a ply twice, so a move can never be reported
+twice.
+
+## Repository
+
+```
+gno/p/kibitz/chess   vendored GnoChess engine + uci.gno (UCI parsing, FENKey) + WCC replay tests
+gno/p/kibitz/pool    parimutuel math, 13 tests
+gno/p/kibitz/svg     FEN → SVG board, odds bars, 6 tests
+gno/r/kibitz         realm: state, logic, public API, JSON views, Render; 17 unit tests + filetests
+relayer/             PGN parsing, replay/live sources, Stockfish candidates, tx sender
+agents/              Stockfish agent and Intuition (LLM) agent
+web/                 Next.js app (Adena, react-chessboard)
+scripts/capture.ts   Lichess broadcast capture
+data/captures/       WCC 2026 games 1–12 (PGN + timestamped stream)
+docs/VERIFY.md       verification notes: Gno v1.8 idioms, onyx facts, Lichess API
+```
+
+## Engineering notes
+
+- **No floats** in Gno code. Payout math is 128-bit `mulDiv` (`math/bits`), with explicit round-down and a dust counter.
+- **Storage costs.** Onyx charges a 100 ugnot/byte storage deposit. We measured every call and cut a market's footprint by about a third by storing outcomes, pools and stakes inline as fixed arrays and value slices instead of separate objects. Current cost on onyx: about 0.69 GNOT to open a market (paid by the relayer), 0.07 GNOT per reported move, and 0.16 GNOT for a bettor's first bet in a market.
+- **FEN comparison** ignores the en-passant field and move counters (`chess.FENKey`), because the engine always writes the en-passant square and chess.js only writes it when a capture is possible.
+- **Tests** cover every failure path: wrong relayer, illegal move, bet after close, double claim, voided-market refund, early-report void, disputes, the bettor cap, and payouts that carry real coins (filetests).
+
+## Credits
+
+- **GnoChess** engine by Morgan Bazalgette and contributors ([gnolang/gnochess](https://github.com/gnolang/gnochess), GPL-3.0). It is vendored and modified; every change is marked `Kibitz:`.
+- **Lichess** broadcast API for the World Championship PGNs.
+- **Stockfish** ([stockfishchess.org](https://stockfishchess.org)) through [stockfish.js](https://github.com/nmrugg/stockfish.js) (GPL-3.0).
+- [chess.js](https://github.com/jhlywa/chess.js) (BSD-2), [react-chessboard](https://github.com/Clariity/react-chessboard) (MIT), Next.js, Tailwind.
+
+Full attributions are in [NOTICE](NOTICE).
+
+## License
+
+GPL-3.0-or-later. See [LICENSE](LICENSE).
