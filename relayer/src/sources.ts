@@ -15,6 +15,8 @@ export interface MoveSource {
   get(n: number): Promise<Ply | null>;
   /** Final result once known ("1-0", "0-1", "1/2-1/2"), else "*". */
   result(): string;
+  /** False when ply n will never come (a replay past its last move). Live sources can't know. */
+  has?(n: number): boolean;
   close(): void;
 }
 
@@ -77,6 +79,10 @@ export class ReplaySource implements MoveSource {
 
   get length() {
     return this.plies.length;
+  }
+
+  has(n: number) {
+    return n >= 1 && n <= this.plies.length;
   }
 
   async get(n: number): Promise<Ply | null> {

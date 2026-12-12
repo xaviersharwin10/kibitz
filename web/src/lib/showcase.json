@@ -1,0 +1,33 @@
+{
+  "about": "The featured playlist. The relayer's `showcase` command plays these one at a time, in order, forever; the web app reads the same file for 'Up next'. A few games on one board keeps every visitor in the same market.",
+  "intermissionSec": 90,
+  "games": [
+    {
+      "label": "WCC 2026 G10: Gukesh-Sindarov",
+      "pgn": "data/captures/wcc2026-game-10-NhfhTSep.pgn",
+      "white": "Gukesh D",
+      "black": "Sindarov, Javokhir",
+      "plies": 85,
+      "startPly": 37,
+      "blurb": "Gukesh throws his knight and h-pawn at Sindarov's king: a sharp, tactical fight."
+    },
+    {
+      "label": "WCC 2013 G9: Anand-Carlsen",
+      "pgn": "data/classics/anand-carlsen-wch2013-g9.pgn",
+      "white": "Anand, Viswanathan",
+      "black": "Carlsen, Magnus",
+      "plies": 56,
+      "startPly": 27,
+      "blurb": "Chennai: Anand goes all in on the kingside while Carlsen races a pawn to b1."
+    },
+    {
+      "label": "Wijk aan Zee 1999 R4: Kasparov-Topalov",
+      "pgn": "data/classics/kasparov-topalov-wijk-1999.pgn",
+      "white": "Kasparov, Garry",
+      "black": "Topalov, Veselin",
+      "plies": 87,
+      "startPly": 37,
+      "blurb": "Kasparov's Immortal: a rook sacrifice and a king hunt across the whole board."
+    }
+  ]
+}

@@ -36,7 +36,10 @@ Third-party code and credits
 
 2. Data and services (not redistributed code)
    - Lichess broadcast API (https://lichess.org/api) provides the live and
-     historical game PGNs (World Chess Championship 2026 broadcast).
+     historical game PGNs (World Chess Championship 2026 broadcast), and the
+     Lichess masters database (https://lichess.org/api#tag/Opening-Explorer)
+     the two classic games in data/classics/ (Kasparov-Topalov 1999,
+     Anand-Carlsen 2013). Chess game scores are facts and carry no copyright.
 
 3. npm dependencies (installed by npm, not vendored in this repository)
    - stockfish 17.1.0 (stockfish.js by Nathan Rugg, a WebAssembly build of

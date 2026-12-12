@@ -4,6 +4,7 @@
 //   node src/relayer.ts replay <file.pgn> [opts]   # play a captured game onto the chain
 //   node src/relayer.ts live <lichessRoundId> [opts]
 //   node src/relayer.ts resolve                    # settle markets whose dispute window passed
+//   node src/relayer.ts showcase [opts]            # the featured playlist, one game at a time, forever
 //
 // Options: --game-id N (resume), --label "...", --start-ply 16, --window 60,
 //          --scale 0.25 (replay speed), --min 0 (min replay delay, s), --max 150,
@@ -111,7 +112,7 @@ async function resolveDue(): Promise<number> {
 
 // ---- the game loop -----------------------------------------------------------
 
-async function runGame(source: MoveSource, gameId: number, opts: { movetime: number; mode: "replay" | "live" }) {
+async function runGame(source: MoveSource, gameId: number, opts: { movetime: number; mode: "replay" | "live"; settle?: boolean }) {
   const engine = new Engine();
   const resolver = setInterval(() => void resolveDue().catch((e) => log("resolver:", e.message)), 15_000);
   try {
@@ -125,7 +126,8 @@ async function runGame(source: MoveSource, gameId: number, opts: { movetime: num
 
       // 1. open the market for the next ply (top 3 Stockfish candidates)
       let market: MarketView | null = g.openMarket ? await qjson<MarketView>(`MarketJSON(${g.openMarket})`) : null;
-      if (!market && next >= g.startPly) {
+      // (A replay knows when it has run out: no market for a move that never comes.)
+      if (!market && next >= g.startPly && (source.has?.(next) ?? true)) {
         const lines = await engine.analyse(g.fen, opts.movetime, 3);
         if (lines.length) {
           const id = await openMarket(g, next, lines.map((l) => l.uci), lines.map((l) => l.san));
@@ -166,6 +168,8 @@ async function runGame(source: MoveSource, gameId: number, opts: { movetime: num
       }
     }
     // settle what is left: wait out the last dispute windows
+    // (the showcase skips this: its own resolver keeps running between games)
+    if (opts.settle === false) return;
     log("game over; settling remaining markets");
     const p = await qjson<{ disputeWindowSec: number }>("ParamsJSON()");
     const deadline = Date.now() + (p.disputeWindowSec + 120) * 1000;
@@ -222,6 +226,79 @@ async function ensureGame(label: string, mode: "live" | "replay", white: string,
   return id;
 }
 
+// ---- showcase -------------------------------------------------------------------
+//
+// A handful of famous games on one board, one at a time, like a TV channel.
+// With few visitors, one shared market is worth far more than many empty
+// ones (a parimutuel pool with a single bettor just refunds), so the app
+// never offers a catalogue: everyone lands on the same game and move.
+
+type ShowcaseGame = { label: string; pgn: string; white: string; black: string; plies: number; startPly: number };
+type Showcase = { intermissionSec: number; games: ShowcaseGame[] };
+
+const repoRoot = join(here, "..", "..");
+const showcaseFile = join(repoRoot, "web", "src", "lib", "showcase.json");
+
+async function showcase(opt: Record<string, string>) {
+  const list = JSON.parse(readFileSync(showcaseFile, "utf8")) as Showcase;
+  if (!list.games.length) throw new Error("showcase.json has no games");
+  const p = await qjson<{ betWindowSec: number }>("ParamsJSON()");
+  const window = Number(opt["window"] ?? p.betWindowSec);
+  const intermission = Number(opt["intermission"] ?? list.intermissionSec);
+
+  // Resume: a playlist game still live on chain (from an earlier run) comes first.
+  const state = loadState();
+  let i = Number(opt["from"] ?? 0);
+  for (let k = 0; k < list.games.length; k++) {
+    const id = state[`replay:${list.games[k].label}`];
+    // Only "unknown game" counts as not live; a network error must not make
+    // us start a second game next to a live one.
+    const g = id ? await qjson<GameView>(`GameJSON(${id})`).catch((e: Error) => {
+      if (/kibitz: /.test(e.message)) return null;
+      throw e;
+    }) : null;
+    if (g?.status === "live") {
+      i = k;
+      break;
+    }
+  }
+
+  const resolver = setInterval(() => void resolveDue().catch((e) => log("resolver:", e.message)), 15_000);
+  try {
+    for (;; i++) {
+      const item = list.games[i % list.games.length];
+      log(`showcase: now playing ${item.label}`);
+      // A flaky RPC node can kill a game mid-way; the realm holds the
+      // progress, so retrying simply resumes it at the right ply.
+      for (let attempt = 1; ; attempt++) {
+        try {
+          const src = new ReplaySource(join(repoRoot, item.pgn), {
+            scale: Number(opt["scale"] ?? 0.25),
+            minSec: Number(opt["min"] ?? window + 15),
+            maxSec: Number(opt["max"] ?? window + 60),
+            bookSec: Number(opt["book"] ?? 2),
+            marketFrom: item.startPly,
+          });
+          const gameId = await ensureGame(item.label, "replay", src.white, src.black, {
+            "start-ply": String(item.startPly), window: String(window),
+          });
+          await runGame(src, gameId, { movetime: Number(opt["movetime"] ?? 1500), mode: "replay", settle: false });
+          break;
+        } catch (e) {
+          const wait = Math.min(300, 20 * attempt);
+          log(`showcase: ${item.label} stopped (${(e as Error).message}); retrying in ${wait}s`);
+          await sleep(wait * 1000);
+        }
+      }
+      const next = list.games[(i + 1) % list.games.length];
+      log(`showcase: intermission ${intermission}s, up next ${next.label}`);
+      await sleep(intermission * 1000);
+    }
+  } finally {
+    clearInterval(resolver);
+  }
+}
+
 // ---- main ------------------------------------------------------------------------
 
 async function main() {
@@ -254,6 +331,8 @@ async function main() {
       log(`replaying ${src.length} plies into game #${gameId}, markets from ply ${startPly}, ${window}s windows`);
       return runGame(src, gameId, { movetime: Number(opt["movetime"] ?? 1500), mode: "replay" });
     }
+    case "showcase":
+      return showcase(opt);
     case "live": {
       const round = pos[0];
       if (!round) throw new Error("usage: live <lichessRoundId>");
@@ -264,7 +343,7 @@ async function main() {
       return runGame(src, gameId, { movetime: Number(opt["movetime"] ?? 1500), mode: "live" });
     }
     default:
-      console.log("usage: relayer.ts setup | replay <file.pgn> [--start-ply N --window S --scale X] | live <roundId> | resolve");
+      console.log("usage: relayer.ts setup | replay <file.pgn> [--start-ply N --window S --scale X] | showcase [--window S --intermission S --from i] | live <roundId> | resolve");
       process.exit(2);
   }
 }

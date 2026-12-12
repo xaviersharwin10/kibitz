@@ -107,8 +107,24 @@ gnoweb pages: `:` (home), `:game/{id}`, `:market/{id}`, `:leaderboard`, `:audit`
 
 Without the web app you can do all of this from gnoweb: open a game page, click **Bet** next to a move, and send ugnot with the call.
 
-A replay of a 2026 World Championship game runs on onyx whenever we start
-one, and anyone can start their own on a local chain (below).
+### The featured games
+
+There is no catalogue of games to pick from. With only a few visitors at a time,
+a thousand games would mean a thousand empty markets, and a parimutuel pool
+with a single bettor just refunds. Instead onyx runs a short playlist on one
+board, one game at a time and on a loop, like a TV channel:
+
+| # | Game | Why |
+|---|------|-----|
+| 1 | **Gukesh vs Sindarov**, World Championship 2026, Game 10 | The match this project was built during; a sharp, tactical draw |
+| 2 | **Anand vs Carlsen**, World Championship 2013, Game 9 (Chennai) | Carlsen's win that all but sealed his first title |
+| 3 | **Kasparov vs Topalov**, Wijk aan Zee 1999 | "Kasparov's Immortal", a king hunt across the board |
+
+The web app sends every visitor to the busiest live game, follows the channel
+automatically when a game ends, shows how many people are in the current
+market, and says what is up next. The playlist is
+[`web/src/lib/showcase.json`](web/src/lib/showcase.json); the relayer's
+`showcase` command plays it (below).
 
 ## Run it locally
 
@@ -147,6 +163,12 @@ when you deploy under another key. Settings are listed in `.env.example`
 and `web/.env.example`. Node does not read `.env` by itself: use
 `node --env-file=../.env ...`.
 
+**The featured playlist** runs with
+`node src/relayer.ts showcase [--window 60 --intermission 90]`: it plays each
+game in `showcase.json`, pauses, starts the next, and loops. Restarted, it
+resumes the game that is still live on chain. `npm test` in `relayer/` checks
+every playlist PGN replays legally and matches the playlist.
+
 **Live mode** follows a Lichess broadcast round:
 `node src/relayer.ts live <roundId>`. `scripts/capture.ts` records a
 broadcast's raw stream with timestamps to `data/captures/`. The 12 captured
@@ -182,7 +204,7 @@ docs/VERIFY.md       verification notes: Gno v1.8 idioms, onyx facts, Lichess AP
 ## Credits
 
 - **GnoChess** engine by Morgan Bazalgette and contributors ([gnolang/gnochess](https://github.com/gnolang/gnochess), GPL-3.0). It is vendored and modified; every change is marked `Kibitz:`.
-- **Lichess** broadcast API for the World Championship PGNs.
+- **Lichess** broadcast API for the World Championship PGNs, and the Lichess masters database for the 1999 and 2013 classics (`data/classics/`).
 - **Stockfish** ([stockfishchess.org](https://stockfishchess.org)) through [stockfish.js](https://github.com/nmrugg/stockfish.js) (GPL-3.0).
 - [chess.js](https://github.com/jhlywa/chess.js) (BSD-2), [react-chessboard](https://github.com/Clariity/react-chessboard) (MIT), Next.js, Tailwind.
 

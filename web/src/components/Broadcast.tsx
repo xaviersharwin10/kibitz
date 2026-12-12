@@ -1,12 +1,13 @@
 "use client";
 
 // Chess-broadcast furniture around the board: the event card, the scoresheet,
-// the crowd bar (an eval bar for the crowd) and the board-theme picker.
+// the crowd bar (an eval bar for the crowd), what's up next, and the board-theme picker.
 
 import { useEffect, useRef } from "react";
 import type { Game, Market } from "@/lib/chain";
 import type { Call } from "@/lib/calls";
-import { displayName, eventInfo, figurine, plyMove } from "@/lib/moves";
+import { displayName, eventInfo, figurine, plyMove, surname } from "@/lib/moves";
+import type { ShowcaseGame } from "@/lib/showcase";
 import { BOARD_THEMES, type BoardTheme } from "@/lib/prefs";
 import { OUTCOME_COLORS } from "./Board";
 
@@ -32,6 +33,46 @@ export function EventCard({ game }: { game: Game }) {
         <div className="mt-3 space-y-1.5 text-sm">
           <PlayerRow name={game.white} white result={resultFor(game, true)} />
           <PlayerRow name={game.black} white={false} result={resultFor(game, false)} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * What's on next. Compact in the sidebar while a game plays; the main card
+ * in the market column once the game is over.
+ */
+export function UpNext({ item, eta, big }: { item: ShowcaseGame; eta: string; big?: boolean }) {
+  const { event, round } = eventInfo(item.label);
+  const names = (
+    <>
+      {surname(item.white)} <span className="font-normal text-white/35">vs</span> {surname(item.black)}
+    </>
+  );
+  if (!big) {
+    return (
+      <div className="glass rounded-2xl px-4 py-3">
+        <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-[0.2em] text-white/40">
+          <span>Up next</span>
+          <span className="normal-case tracking-normal font-semibold text-white/45">{eta}</span>
+        </div>
+        <div className="mt-1 text-sm font-semibold text-white/85">{names}</div>
+        <div className="truncate text-[11px] text-white/40">{event}{round && ` · ${round}`}</div>
+      </div>
+    );
+  }
+  return (
+    <div className="glass relative overflow-hidden rounded-2xl p-6">
+      <div className="checker pointer-events-none absolute inset-0 opacity-[0.05]" />
+      <div className="relative">
+        <div className="text-[10px] font-bold uppercase tracking-[0.22em] text-gold/80">Next on the board</div>
+        <div className="mt-2 font-display text-3xl font-bold leading-tight text-white">{names}</div>
+        <div className="mt-1 text-sm text-white/50">{event}{round && ` · ${round}`}</div>
+        <p className="mt-3 text-sm text-white/70">{item.blurb}</p>
+        <div className="mt-4 flex items-center gap-2 rounded-xl bg-white/[0.04] px-3 py-2.5 text-sm ring-1 ring-white/10">
+          <span className="live-dot h-2 w-2 rounded-full bg-gold" />
+          <span className="text-white/75">Starts <b className="font-mono text-white">{eta}</b>. Stay here: the board switches over by itself.</span>
         </div>
       </div>
     </div>

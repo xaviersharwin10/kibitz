@@ -9,7 +9,8 @@ import { useBoardTheme, useShowAI } from "@/lib/prefs";
 import { cleanLabel, material, moveNumber, plyMove, surname } from "@/lib/moves";
 import { Board } from "./Board";
 import { CallPanel } from "./CallPanel";
-import { CrowdBar, EventCard, Scoresheet, ThemePicker } from "./Broadcast";
+import { activityOf, busiestGame, etaText, pickerGames, secondsToNext, upNext, type Activity } from "@/lib/showcase";
+import { CrowdBar, EventCard, Scoresheet, ThemePicker, UpNext } from "./Broadcast";
 import { Commentary } from "./Feed";
 import { Intro } from "./Intro";
 import { LeaderTable, VersusBar } from "./Rivalry";
@@ -38,6 +39,12 @@ export default function KibitzApp() {
   const [params, setParams] = useState<Params | null>(null);
   const [games, setGames] = useState<Game[]>([]);
   const [gameId, setGameId] = useState<number | null>(null);
+  // Players and money in each live game's open market (routing + social proof).
+  const [activity, setActivity] = useState<Record<number, Activity>>({});
+  // Like a TV channel: until the visitor picks a game (or comes in on a
+  // ?game= link), the app follows the busiest live game by itself.
+  const follow = useRef(true);
+  const gameIdRef = useRef<number | null>(null);
   const [game, setGame] = useState<Game | null>(null);
   const [market, setMarket] = useState<Market | null>(null);
   // Every settled market of the selected game, oldest first (the scoresheet).
@@ -62,15 +69,38 @@ export default function KibitzApp() {
   const [theme, setTheme] = useBoardTheme();
   const now = useChainClock(market?.now ?? game?.now);
 
+  const switchGame = useCallback((id: number) => {
+    if (gameIdRef.current === id) return;
+    gameIdRef.current = id;
+    setGameId(id);
+    setHistory([]);
+    setMarket(null);
+    setPick(null);
+  }, []);
+
   const loadGames = useCallback(async () => {
     const [p, gs, lb] = await Promise.all([api.params(), api.games(20), api.leaderboard()]);
+    const live = gs.filter((g) => g.status === "live" && g.openMarket);
+    const open = await Promise.all(live.map((g) => api.market(g.openMarket).catch(() => null)));
+    const act: Record<number, Activity> = {};
+    live.forEach((g, i) => (act[g.id] = activityOf(open[i])));
     setParams(p);
     setGames(gs);
     setBoard(lb);
-    // Game selection: ?game=N, else the newest live game, else the newest.
-    const fromUrl = Number(new URLSearchParams(window.location.search).get("game"));
-    setGameId((cur) => cur ?? (fromUrl > 0 ? fromUrl : null) ?? (gs.find((g) => g.status === "live") ?? gs[0])?.id ?? null);
-  }, []);
+    setActivity(act);
+    // Game selection: ?game=N, else the busiest live game, else the newest.
+    // While following, move on when the game we're on ends and another is live.
+    const cur = gameIdRef.current;
+    if (cur == null) {
+      const fromUrl = Number(new URLSearchParams(window.location.search).get("game"));
+      if (fromUrl > 0) follow.current = false;
+      const id = fromUrl > 0 ? fromUrl : busiestGame(gs, act)?.id;
+      if (id) switchGame(id);
+    } else if (follow.current && gs.find((g) => g.id === cur)?.status !== "live") {
+      const best = busiestGame(gs, act);
+      if (best && best.status === "live") switchGame(best.id);
+    }
+  }, [switchGame]);
 
   const loadGame = useCallback(async (id: number) => {
     const g = await api.game(id);
@@ -231,10 +261,8 @@ export default function KibitzApp() {
   }
 
   function pickGame(id: number) {
-    setGameId(id);
-    setHistory([]);
-    setMarket(null);
-    setPick(null);
+    follow.current = false;
+    switchGame(id);
     window.history.replaceState(null, "", `?game=${id}`);
   }
 
@@ -278,6 +306,10 @@ export default function KibitzApp() {
   const mat = material(showFen ?? "");
   const mover = market ? surname(market.whiteToMove ? game?.white ?? "" : game?.black ?? "") : "";
   const [wRes, bRes] = splitResult(game?.status === "finished" ? game.result : "");
+  const picker = useMemo(() => pickerGames(games, gameId), [games, gameId]);
+  const next = useMemo(() => upNext(games), [games]);
+  const liveElsewhere = game?.status === "finished" ? busiestGame(games, activity) : undefined;
+  const nextEta = etaText(secondsToNext(game, history, now));
 
   return (
     <div className="relative z-10 min-h-screen text-white">
@@ -305,7 +337,19 @@ export default function KibitzApp() {
 
         {introOpen && <Intro onClose={closeIntro} />}
 
-        <div className="xl:hidden"><GameTabs games={games} gameId={gameId} onPick={pickGame} /></div>
+        <div className="xl:hidden"><GameTabs games={picker} gameId={gameId} onPick={pickGame} activity={activity} /></div>
+
+        {liveElsewhere && liveElsewhere.status === "live" && liveElsewhere.id !== game?.id && (
+          <div className="fade-up flex flex-wrap items-center justify-between gap-3 rounded-xl bg-rose-500/10 px-4 py-2.5 text-sm ring-1 ring-rose-400/30">
+            <span className="flex items-center gap-2 text-white/80">
+              <span className="live-dot h-2 w-2 rounded-full bg-rose-400" />
+              This game is over. <b className="text-white">{surname(liveElsewhere.white)} vs {surname(liveElsewhere.black)}</b> is on the board now.
+            </span>
+            <button onClick={() => pickGame(liveElsewhere.id)} className="rounded-full bg-rose-500 px-4 py-1.5 text-xs font-black text-white hover:brightness-110">
+              Watch live →
+            </button>
+          </div>
+        )}
 
         {!game ? (
           <div className="glass flex flex-col items-center justify-center rounded-2xl py-28 text-center">
@@ -318,8 +362,9 @@ export default function KibitzApp() {
           <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_400px] xl:grid-cols-[270px_minmax(0,1fr)_400px] 2xl:grid-cols-[320px_minmax(0,1fr)_440px]">
             {/* Left: the event and the game score, like a broadcast sidebar. */}
             <aside className="order-3 grid gap-5 sm:grid-cols-[280px_minmax(0,1fr)] lg:col-span-2 xl:sticky xl:top-[84px] xl:order-1 xl:col-span-1 xl:flex xl:h-[calc(100vh-104px)] xl:flex-col">
-              <div className="hidden xl:block"><GameTabs games={games} gameId={gameId} onPick={pickGame} vertical /></div>
+              <div className="hidden xl:block"><GameTabs games={picker} gameId={gameId} onPick={pickGame} activity={activity} vertical /></div>
               <EventCard game={game} />
+              {next && game.status === "live" && <UpNext item={next} eta={nextEta} />}
               <div className="flex max-h-80 min-h-0 xl:max-h-none xl:flex-1 [&>*]:flex-1">
                 <Scoresheet game={game} history={history} current={market} calls={calls} />
               </div>
@@ -381,6 +426,8 @@ export default function KibitzApp() {
                   </ul>
                 </div>
               )}
+
+              {game.status === "finished" && next && !(liveElsewhere?.status === "live") && <UpNext item={next} eta={nextEta} big />}
 
               {market ? (
                 <div id="call-panel" className="scroll-mt-20">
@@ -498,7 +545,9 @@ function Header({ addr, balance, walletFound, onConnect, streak, made, wins, liv
   );
 }
 
-function GameTabs({ games, gameId, onPick, vertical }: { games: Game[]; gameId: number | null; onPick: (id: number) => void; vertical?: boolean }) {
+function GameTabs({ games, gameId, onPick, vertical, activity }: {
+  games: Game[]; gameId: number | null; onPick: (id: number) => void; vertical?: boolean; activity: Record<number, Activity>;
+}) {
   if (games.length <= 1) return null;
   return (
     <div className={vertical ? "flex max-h-40 flex-col gap-1.5 overflow-y-auto [&>button]:w-full" : "flex gap-2 overflow-x-auto pb-1"}>
@@ -517,7 +566,11 @@ function GameTabs({ games, gameId, onPick, vertical }: { games: Game[]; gameId: 
             <div className={`mt-0.5 text-sm font-semibold ${active ? "text-white" : "text-white/70"}`}>
               {surname(g.white)} <span className="text-white/35">vs</span> {surname(g.black)}
             </div>
-            <div className="max-w-[220px] truncate text-[11px] text-white/40">{eventName(g)} · move {moveNumber(g.ply)}</div>
+            <div className="max-w-[220px] truncate text-[11px] text-white/40">
+              {g.status === "live" && activity[g.id]?.players
+                ? <><b className="text-white/70">{activity[g.id].players} {activity[g.id].players === 1 ? "player" : "players"}</b> · {gnot(activity[g.id].total, 1)} GNOT in play</>
+                : <>{eventName(g)} · move {moveNumber(g.ply)}</>}
+            </div>
           </button>
         );
       })}

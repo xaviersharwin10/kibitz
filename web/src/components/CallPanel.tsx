@@ -66,7 +66,8 @@ type Props = {
 export function CallPanel(p: Props) {
   const m = p.market;
   const settled = m.status === "reported" || m.status === "resolved";
-  const callers = m.bettors.length;
+  // Social proof counts people; the agents only join the count when AI insights are on.
+  const callers = p.showAI ? m.bettors.length : m.bettors.filter((b) => !b.agent).length;
   const engineTop = p.showAI ? topPick(p.agents.find((a) => a.name === "Stockfish")) : -1;
   const aiTop = p.showAI ? topPick(p.agents.find((a) => a.name === "Intuition")) : -1;
   const crowdTop = m.total > 0 ? m.outcomes.reduce((b, o, i) => (o.pool > m.outcomes[b].pool ? i : b), 0) : -1;
@@ -105,7 +106,7 @@ export function CallPanel(p: Props) {
         <span className="text-xs uppercase tracking-[0.18em] text-white/45">Prize pool</span>
         <span className="font-mono text-lg font-bold text-gold-soft">
           {gnot(m.total)} <span className="text-xs font-semibold text-white/50">GNOT</span>
-          <span className="ml-2 text-xs font-normal text-white/40">· {callers} {callers === 1 ? "caller" : "callers"}</span>
+          <span className="ml-2 text-xs font-normal text-white/40">· {callers === 0 ? "no one in yet" : `${callers} ${callers === 1 ? "player" : "players"} in`}</span>
         </span>
       </div>
 

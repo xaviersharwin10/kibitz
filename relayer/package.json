@@ -3,6 +3,9 @@
   "private": true,
   "type": "module",
   "license": "GPL-3.0-or-later",
+  "scripts": {
+    "test": "node --test src/*.test.ts"
+  },
   "engines": {
     "node": ">=22.18"
   },

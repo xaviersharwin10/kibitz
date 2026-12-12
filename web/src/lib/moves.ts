@@ -69,6 +69,8 @@ export function eventInfo(label: string): { event: string; round: string } {
   const m = l.match(/^WCC (\d{4}) G(\d+)/i);
   if (m) return { event: `World Championship ${m[1]}`, round: `Game ${m[2]}` };
   const head = l.includes(":") ? l.split(":")[0] : l;
+  const r = head.match(/^(.*\S)\s+R(\d+)$/); // "Wijk aan Zee 1999 R4"
+  if (r) return { event: r[1], round: `Round ${r[2]}` };
   return { event: head, round: "" };
 }
 
