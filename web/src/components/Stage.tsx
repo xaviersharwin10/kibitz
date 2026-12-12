@@ -68,9 +68,11 @@ export function Confetti({ burstKey }: { burstKey: number }) {
           left: `${left}%`,
           background: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
           "--dx": `${dx}px`,
+          // Staggered start heights so the burst reads as a shower, not a sheet.
+          "--y0": `${-10 - ((i * 29) % 45)}vh`,
           "--rot": `${((i * 97) % 720) - 360}deg`,
-          "--dur": `${2.2 + ((i * 13) % 10) / 10}s`,
-          "--delay": `${((i * 7) % 10) / 20}s`,
+          "--dur": `${2.4 + ((i * 13) % 14) / 10}s`,
+          "--delay": `${((i * 7) % 10) / 10}s`,
         } as React.CSSProperties;
         return <span key={i} className="confetti-piece" style={style} />;
       })}
