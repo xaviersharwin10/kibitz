@@ -1,0 +1,12 @@
+{
+  "name": "kibitz-agents",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-or-later",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "dependencies": {
+    "chess.js": "^1.4.0"
+  }
+}
