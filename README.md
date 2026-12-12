@@ -1,12 +1,13 @@
 # Kibitz: call the next move
 
 **Per-move chess prediction markets on Gno.land.** While a grandmaster is
-thinking, you bet testnet GNOT on what their next move will be. A Stockfish
-agent and an LLM "intuition" agent bet on every market too, so you are always
-playing **against the machines**. The realm checks on-chain that every
-reported move is legal before it settles a market.
+thinking, you bet testnet GNOT on what their next move will be. Everyone who
+called the right move splits the pool. The realm checks on-chain that every
+reported move is legal before it settles a market, and two AI agents seed
+every market so there is always something to win, even when you are the only
+one watching.
 
-![Kibitz web app on onyx-1](docs/img/web.png)
+![Kibitz: a market opens, the move lands, the pool pays out](docs/img/kibitz.gif)
 
 - **Play (web):** run `web/` locally or open the hosted app (link in the submission)
 - **Play (gnoweb, no frontend needed):** <https://onyx.testnets.gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz>
@@ -19,8 +20,9 @@ question gets settled hours later, and the answer is mostly "draw". Kibitz asks
 a new question every move, *"what will they play now?"*, and settles it within
 a minute or two. A five-hour World Championship game turns into dozens of
 small, fast markets. That is what spectators do anyway: they *kibitz*, guessing
-the next move out loud. Kibitz lets them put a price on it and keeps score
-against Stockfish and an LLM.
+the next move out loud. Kibitz lets them put a price on it and keeps score.
+
+![Kibitz web app: board, scoresheet and the market for the next move](docs/img/web.png)
 
 ## How it works
 
@@ -64,11 +66,18 @@ pool, which is unit-tested and shown on market pages. Fee is 0%. If nobody
 backed the winning move, everyone is refunded. `p/kibitz/pool` knows nothing
 about chess and can be reused by any realm that runs pooled markets.
 
-### Humans vs Machines
+### The AI agents: liquidity, not opponents
 
-The agents are ordinary bettors that the admin flagged as agents for
-display. The realm tracks P&L per player and per side, so the scoreboard
-compares humans and machines on the same markets.
+A parimutuel market needs money on more than one move, and a quiet room
+has little. Two agents bet a small amount on every market: a **Stockfish**
+agent (probabilities from a softmax over its centipawn scores) and an
+**Intuition** agent (Gemini, given the position, recent moves and the
+players). So the first visitor already has a pool to win from.
+
+They are ordinary bettors that the admin flagged as agents for display.
+The web app keeps them in the background by default; the **AI insights**
+switch shows their picks, their reasoning notes and a humans-vs-AI score,
+which the realm tracks per side.
 
 ## Trust model (honest version)
 
@@ -82,6 +91,13 @@ compares humans and machines on the same markets.
 
 Roadmap to remove the trusted reporter: a quorum of independent reporters
 with bonds, then optimistic resolution where a dispute escalates to a vote.
+
+## Roadmap
+
+- **Trustless reporting:** several bonded reporters must agree on each move; disagreements escalate to a vote.
+- **More events:** any Lichess broadcast works today in live mode; next is a schedule of top tournaments with featured games picked by audience.
+- **Move history on chain**, so gnoweb and the scoresheet can show the whole game, not only the moves since betting started.
+- **Mainnet** once Gno.land launches it, with a small fee to fund the relayer's storage deposits.
 
 ## On-chain (onyx-1)
 
@@ -101,9 +117,13 @@ gnoweb pages: `:` (home), `:game/{id}`, `:market/{id}`, `:leaderboard`, `:audit`
 
 1. Install the [Adena](https://adena.app) wallet and create an account.
 2. Get testnet GNOT at <https://faucet.gno.land> (choose onyx-1).
-3. Open the web app and press **Connect Adena**. It switches Adena to onyx-1, adding the network if needed.
-4. When a market is open, pick a move, choose an amount, and **Bet**. The arrows on the board show the candidate moves.
+3. Open the web app and press **Connect wallet**. It switches Adena to onyx-1, adding the network if needed.
+4. When a market is open, pick a move (tap a card, or drag the piece on the board), choose an amount, and **Bet**. The arrows on the board show the candidate moves. No wallet? A free call still counts towards your streak.
 5. After the move is played and the dispute window passes, use **Claim** to collect your winnings.
+
+On a phone the board fills the screen and the clock and **Call it** button stay pinned to the bottom:
+
+<img src="docs/img/web-mobile.png" alt="Kibitz on a phone" width="260">
 
 Without the web app you can do all of this from gnoweb: open a game page, click **Bet** next to a move, and send ugnot with the call.
 
@@ -171,8 +191,8 @@ every playlist PGN replays legally and matches the playlist.
 
 **Live mode** follows a Lichess broadcast round:
 `node src/relayer.ts live <roundId>`. `scripts/capture.ts` records a
-broadcast's raw stream with timestamps to `data/captures/`. The 12 captured
-WCC 2026 games there are what replays use.
+broadcast's raw stream with timestamps to `data/captures/`. Any of the 13
+captured WCC 2026 games can be replayed with `replay <file.pgn>`.
 
 **Crash safety.** All progress lives on chain. On restart (with `--game-id`)
 the relayer reads the game's ply and open market from the realm and
@@ -186,11 +206,12 @@ gno/p/kibitz/chess   vendored GnoChess engine + uci.gno (UCI parsing, FENKey) + 
 gno/p/kibitz/pool    parimutuel math, 13 tests
 gno/p/kibitz/svg     FEN → SVG board, odds bars, 6 tests
 gno/r/kibitz         realm: state, logic, public API, JSON views, Render; 17 unit tests + filetests
-relayer/             PGN parsing, replay/live sources, Stockfish candidates, tx sender
+relayer/             PGN parsing, replay/live sources, Stockfish candidates, showcase playlist, tx sender
 agents/              Stockfish agent and Intuition (LLM) agent
-web/                 Next.js app (Adena, react-chessboard)
+web/                 Next.js app (Adena, react-chessboard): board, market, scoresheet, featured-game routing
 scripts/capture.ts   Lichess broadcast capture
-data/captures/       WCC 2026 games 1–12 (PGN + timestamped stream)
+data/captures/       WCC 2026 games 1–13 (PGN + timestamped stream)
+data/classics/       Anand–Carlsen 2013 G9, Kasparov–Topalov 1999 (featured replays)
 docs/VERIFY.md       verification notes: Gno v1.8 idioms, onyx facts, Lichess API
 ```
 

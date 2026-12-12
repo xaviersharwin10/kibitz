@@ -80,8 +80,11 @@ export function secondsToNext(game: Game | null, history: Market[], now: number)
   const reported = history.map((m) => m.reportedAt).filter((t) => t > 0).sort((a, b) => a - b);
   const last = reported[reported.length - 1] ?? 0;
   if (game.status !== "live") return last ? Math.max(0, last + INTERMISSION_SEC + 20 - now) : null;
-  const recent = reported.slice(-8);
-  const pace = recent.length >= 2 ? (recent[recent.length - 1] - recent[0]) / (recent.length - 1) : game.windowSec + 30;
+  // Median gap between recent moves, so one stall (a relayer restart, a
+  // testnet outage) doesn't turn the estimate into hours.
+  const gaps = reported.slice(-9).map((t, i, a) => (i ? t - a[i - 1] : 0)).slice(1).sort((a, b) => a - b);
+  const typical = gaps.length ? gaps[Math.floor(gaps.length / 2)] : game.windowSec + 30;
+  const pace = Math.min(Math.max(typical, game.windowSec), game.windowSec * 4);
   const left = Math.max(0, item.plies - game.ply);
   return Math.round(left * pace + INTERMISSION_SEC);
 }
