@@ -45,9 +45,11 @@ function unb64(s: string) {
   return new TextDecoder().decode(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)));
 }
 
+// Testnet RPC nodes occasionally hang a request; never let one stall the UI.
+// The app polls, so a timed-out read is simply retried on the next tick.
 async function abciQuery(path: string, data: string): Promise<string> {
   const url = `${config.rpc}/abci_query?path=${encodeURIComponent(JSON.stringify(path))}&data=${encodeURIComponent(b64(data))}`;
-  const res = await fetch(url, { cache: "no-store" });
+  const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(10_000) });
   if (!res.ok) throw new Error(`RPC HTTP ${res.status}`);
   const body = await res.json();
   const r = body?.result?.response?.ResponseBase;
