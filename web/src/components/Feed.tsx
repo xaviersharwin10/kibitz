@@ -2,7 +2,6 @@
 
 import type { Bettor, Market } from "@/lib/chain";
 import { gnot } from "@/lib/chain";
-import type { Call } from "@/lib/calls";
 import { OUTCOME_COLORS } from "./Board";
 
 const AGENT_STYLE: Record<string, { icon: string; color: string; role: string }> = {
@@ -49,43 +48,6 @@ export function Commentary({ market, agents }: { market: Market; agents: Bettor[
             );
           })}
         </ul>
-      )}
-    </div>
-  );
-}
-
-/** Strip of the last settled moves: what was played, and whether the crowd and you saw it. */
-export function CallHistory({ markets, calls }: { markets: Market[]; calls: Record<number, Call> }) {
-  const done = markets.filter((m) => m.reportedSan || m.status === "voided");
-  return (
-    <div className="glass rounded-2xl p-5">
-      <div className="mb-3 flex items-baseline justify-between">
-        <h3 className="font-display text-xl italic text-white">Recent moves</h3>
-        <span className="text-xs text-white/40">✓ the crowd called it</span>
-      </div>
-      {done.length === 0 ? (
-        <p className="text-sm text-white/50">Settled moves will appear here.</p>
-      ) : (
-        <div className="flex gap-2 overflow-x-auto pb-1">
-          {done.map((m) => {
-            const fav = m.total > 0 ? m.outcomes.reduce((b, o, i) => (o.pool > m.outcomes[b].pool ? i : b), 0) : -1;
-            const crowdHit = fav >= 0 && fav === m.winner;
-            const mine = calls[m.id];
-            return (
-              <div key={m.id} className="w-[104px] shrink-0 rounded-xl bg-white/[0.03] p-2.5 ring-1 ring-white/8">
-                <div className="text-[10px] uppercase tracking-wider text-white/40">Move {Math.floor(m.ply / 2) + 1}</div>
-                <div className="font-display text-xl font-bold text-white">{m.status === "voided" ? "void" : m.reportedSan}</div>
-                <div className="mt-1 flex items-center gap-1.5 text-[11px]">
-                  {m.status !== "voided" && fav >= 0 && (
-                    <span className={crowdHit ? "text-emerald-300" : "text-white/35"}>{crowdHit ? "✓ crowd" : "✗ crowd"}</span>
-                  )}
-                  {mine?.result === "win" && <span className="text-gold">· you ✓</span>}
-                  {mine?.result === "loss" && <span className="text-white/35">· you ✗</span>}
-                </div>
-              </div>
-            );
-          })}
-        </div>
       )}
     </div>
   );

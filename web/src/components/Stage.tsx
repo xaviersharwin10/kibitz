@@ -4,15 +4,22 @@ import type { Market } from "@/lib/chain";
 import { displayName } from "@/lib/moves";
 
 /** Name plate above/below the board, like a broadcast lower-third. */
-export function PlayerPlate({ name, white, toMove, thinking, result }: {
+export function PlayerPlate({ name, white, toMove, thinking, result, captured = [], plus = 0 }: {
   name: string; white: boolean; toMove: boolean; thinking: boolean; result?: string;
+  captured?: string[]; plus?: number; // pieces this player has taken, material lead
 }) {
   return (
     <div className={`flex items-center gap-3 rounded-xl px-3 py-2 transition ${toMove ? "bg-white/[0.06] ring-1 ring-gold/40" : "bg-white/[0.02] ring-1 ring-white/5"}`}>
       <span className={`h-7 w-7 shrink-0 rounded-md ring-1 ${white ? "bg-[#f4f1ea] ring-black/20" : "bg-[#15171f] ring-white/20"}`} />
       <div className="min-w-0">
         <div className="truncate text-[15px] font-semibold text-white">{displayName(name)}</div>
-        <div className="text-[11px] uppercase tracking-[0.16em] text-white/40">{white ? "White" : "Black"}</div>
+        <div className="flex h-4 items-center gap-2 text-[11px] uppercase tracking-[0.16em] text-white/40">
+          {white ? "White" : "Black"}
+          {captured.length > 0 && (
+            <span className="truncate text-[15px] normal-case leading-none tracking-[-0.12em] text-white/70" aria-label="Captured pieces">{captured.join("")}</span>
+          )}
+          {plus > 0 && <span className="font-mono text-xs font-bold tracking-normal text-white/60">+{plus}</span>}
+        </div>
       </div>
       <div className="ml-auto text-right">
         {result ? (

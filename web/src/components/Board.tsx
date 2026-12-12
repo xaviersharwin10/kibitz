@@ -3,10 +3,11 @@
 import { Chess, type Square } from "chess.js";
 import { useState } from "react";
 import { Chessboard, defaultArrowOptions } from "react-chessboard";
+import { BOARD_THEMES, type BoardTheme } from "@/lib/prefs";
 
-// One colour per outcome, used for arrows, cards and bars. Gold is the
-// engine's top line; "Other" is neutral.
-export const OUTCOME_COLORS = ["#f5c451", "#4cc9f0", "#f472b6", "#94a3b8"];
+// One colour per outcome, used for arrows, cards and bars; "Other" is neutral.
+// Chosen to read on light and dark squares of every board theme.
+export const OUTCOME_COLORS = ["#f5c451", "#38bdf8", "#f472b6", "#94a3b8"];
 
 const LAST_FROM = "rgba(245, 196, 81, 0.28)";
 const LAST_TO = "rgba(245, 196, 81, 0.45)";
@@ -28,6 +29,7 @@ export function Board({
   hovered,
   interactive,
   onCall,
+  theme = "walnut",
 }: {
   fen: string;
   lastUci?: string;
@@ -36,7 +38,9 @@ export function Board({
   hovered?: number | null;
   interactive?: boolean;
   onCall?: (outcome: number, san: string) => void;
+  theme?: BoardTheme;
 }) {
+  const colors = BOARD_THEMES[theme];
   const focus = hovered ?? selected ?? null;
   const squareStyles: Record<string, React.CSSProperties> = {};
   if (lastUci && lastUci.length >= 4) {
@@ -44,9 +48,13 @@ export function Board({
     squareStyles[lastUci.slice(2, 4)] = { backgroundImage: tint(LAST_TO) };
   }
   const list = candidates ?? [];
+  // Promotions to different pieces share squares (d2d1q, d2d1r): one arrow
+  // per square pair, or the board library sees duplicate keys.
+  const seen = new Set<string>();
   const arrows = list
     .map((uci, i) => ({ uci, i }))
     .filter(({ uci, i }) => uci.length >= 4 && (focus == null || focus === i))
+    .filter(({ uci }) => !seen.has(uci.slice(0, 4)) && !!seen.add(uci.slice(0, 4)))
     .map(({ uci, i }) => ({
       startSquare: uci.slice(0, 2),
       endSquare: uci.slice(2, 4),
@@ -126,10 +134,10 @@ export function Board({
           arrows,
           arrowOptions: { ...defaultArrowOptions, opacity: 0.75, activeOpacity: 0.95, arrowWidthDenominator: 6 },
           squareStyles,
-          darkSquareStyle: { backgroundColor: "#7c8fa8" },
-          lightSquareStyle: { backgroundColor: "#e4e9ef" },
-          darkSquareNotationStyle: { color: "#e4e9ef", fontWeight: 600, opacity: 0.8 },
-          lightSquareNotationStyle: { color: "#7c8fa8", fontWeight: 600, opacity: 0.9 },
+          darkSquareStyle: { backgroundColor: colors.dark },
+          lightSquareStyle: { backgroundColor: colors.light },
+          darkSquareNotationStyle: { color: colors.light, fontWeight: 700, opacity: 0.85 },
+          lightSquareNotationStyle: { color: colors.dark, fontWeight: 700, opacity: 0.95 },
           dropSquareStyle: { boxShadow: "inset 0 0 0 3px #f5c451" },
           animationDurationInMs: 300,
         }}

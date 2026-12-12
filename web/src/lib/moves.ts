@@ -53,3 +53,52 @@ export function moveNumber(ply: number): number {
 export function cleanLabel(label: string): string {
   return label.replace(/^Replay:\s*/, "").replace(/\s*\([^)]*\)\s*$/, "").trim();
 }
+
+const FIGURINES: Record<string, string> = { K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘" };
+
+/** Figurine algebraic notation, as printed in chess books: "Nf3" → "♘f3". */
+export function figurine(san: string): string {
+  if (!san) return san;
+  const g = FIGURINES[san[0]];
+  return g ? g + san.slice(1) : san.replace(/=([QRBN])/, (_, p) => "=" + FIGURINES[p]);
+}
+
+/** "WCC 2026 G13: Sindarov-Gukesh" → { event: "World Championship 2026", round: "Game 13" }. */
+export function eventInfo(label: string): { event: string; round: string } {
+  const l = cleanLabel(label);
+  const m = l.match(/^WCC (\d{4}) G(\d+)/i);
+  if (m) return { event: `World Championship ${m[1]}`, round: `Game ${m[2]}` };
+  const head = l.includes(":") ? l.split(":")[0] : l;
+  return { event: head, round: "" };
+}
+
+const START: Record<string, number> = { p: 8, n: 2, b: 2, r: 2, q: 1 };
+const VALUE: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+const ORDER = ["q", "r", "b", "n", "p"];
+
+/**
+ * Captured pieces and material balance from a FEN, like the strip next to a
+ * player's name on any chess site. `byWhite` are black pieces White has taken.
+ */
+export function material(fen: string): { byWhite: string[]; byBlack: string[]; diff: number } {
+  const board = (fen || "").split(" ")[0];
+  const count: Record<string, number> = {};
+  for (const c of board) if (/[pnbrqPNBRQ]/.test(c)) count[c] = (count[c] ?? 0) + 1;
+  const byWhite: string[] = [];
+  const byBlack: string[] = [];
+  let diff = 0;
+  for (const p of ORDER) {
+    const w = count[p.toUpperCase()] ?? 0;
+    const b = count[p] ?? 0;
+    diff += (w - b) * VALUE[p];
+    // Promotions can push a count past the start; never show negative captures.
+    for (let i = 0; i < Math.max(0, START[p] - b); i++) byWhite.push(BLACK_GLYPHS[p.toUpperCase()]);
+    for (let i = 0; i < Math.max(0, START[p] - w); i++) byBlack.push(WHITE_GLYPHS[p.toUpperCase()]);
+  }
+  return { byWhite, byBlack, diff };
+}
+
+/** A market's ply is 1-based (the ply being played): ply 49 is White's 25th move, ply 50 Black's 25th. */
+export function plyMove(ply: number): number {
+  return Math.ceil(ply / 2);
+}

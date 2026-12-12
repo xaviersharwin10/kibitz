@@ -2,6 +2,7 @@
 // localStorage. Free calls cost nothing and build a streak, so newcomers can
 // play before they ever touch a wallet.
 import { useCallback, useEffect, useState } from "react";
+import { config } from "./config";
 
 export type Call = {
   market: number;
@@ -13,7 +14,8 @@ export type Call = {
   at: number; // ms since epoch, for ordering
 };
 
-const KEY = "kibitz.calls.v1";
+// Per chain: market ids are only unique within one chain (local dev vs onyx).
+const KEY = `kibitz.calls.v1.${config.chainId}`;
 
 function read(): Record<number, Call> {
   try {

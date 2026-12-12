@@ -3,7 +3,7 @@
 import type { Bettor, Market } from "@/lib/chain";
 import { gnot } from "@/lib/chain";
 import type { Call } from "@/lib/calls";
-import { describeMove, pieceGlyph } from "@/lib/moves";
+import { describeMove, pieceGlyph, plyMove } from "@/lib/moves";
 import { OUTCOME_COLORS } from "./Board";
 
 const AMOUNTS = [0.1, 0.5, 1, 5];
@@ -83,7 +83,7 @@ export function CallPanel(p: Props) {
         <CountdownRing secsLeft={p.secsLeft} windowSec={p.windowSec} open={p.open} />
         <div className="min-w-0">
           <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/50">
-            Move {Math.floor(m.ply / 2) + 1} · {m.whiteToMove ? "White" : "Black"} to play
+            <span className="font-mono text-gold/90">{plyMove(m.ply)}{m.whiteToMove ? "." : "…"}</span> {m.whiteToMove ? "White" : "Black"} to play
           </div>
           <h2 className="font-display text-[28px] leading-tight italic text-white">
             {settled ? (

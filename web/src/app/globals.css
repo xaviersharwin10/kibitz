@@ -125,3 +125,9 @@ body::before {
   }
   .confetti-piece { display: none; }
 }
+
+/* A chessboard texture for backdrops: 8x8 squares, faded out by the caller. */
+.checker {
+  background-image: conic-gradient(#fff 25%, transparent 0 50%, #fff 0 75%, transparent 0);
+  background-size: 28px 28px;
+}

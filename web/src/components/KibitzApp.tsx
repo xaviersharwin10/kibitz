@@ -5,11 +5,12 @@ import { api, gnot, shortAddr, type Claimable, type Game, type Leaderboard, type
 import { callRealm, connect, hasAdena } from "@/lib/adena";
 import { callStats, useCalls } from "@/lib/calls";
 import { config, realmWebPath } from "@/lib/config";
-import { useShowAI } from "@/lib/prefs";
-import { cleanLabel, moveNumber, surname } from "@/lib/moves";
+import { useBoardTheme, useShowAI } from "@/lib/prefs";
+import { cleanLabel, material, moveNumber, plyMove, surname } from "@/lib/moves";
 import { Board } from "./Board";
 import { CallPanel } from "./CallPanel";
-import { CallHistory, Commentary } from "./Feed";
+import { CrowdBar, EventCard, Scoresheet, ThemePicker } from "./Broadcast";
+import { Commentary } from "./Feed";
 import { Intro } from "./Intro";
 import { LeaderTable, VersusBar } from "./Rivalry";
 import { Confetti, PlayerPlate, RevealOverlay } from "./Stage";
@@ -39,7 +40,9 @@ export default function KibitzApp() {
   const [gameId, setGameId] = useState<number | null>(null);
   const [game, setGame] = useState<Game | null>(null);
   const [market, setMarket] = useState<Market | null>(null);
-  const [recent, setRecent] = useState<Market[]>([]);
+  // Every settled market of the selected game, oldest first (the scoresheet).
+  const [history, setHistory] = useState<Market[]>([]);
+  const marketCache = useRef(new Map<number, Market>());
   const [board, setBoard] = useState<Leaderboard | null>(null);
   const [addr, setAddr] = useState<string | null>(null);
   // window.adena only exists in the browser (and the extension may inject it
@@ -56,6 +59,7 @@ export default function KibitzApp() {
   const [introOpen, setIntroOpen] = useState(false);
   const { calls, makeCall, settle } = useCalls();
   const [showAI, setShowAI] = useShowAI();
+  const [theme, setTheme] = useBoardTheme();
   const now = useChainClock(market?.now ?? game?.now);
 
   const loadGames = useCallback(async () => {
@@ -83,10 +87,22 @@ export default function KibitzApp() {
     }
   }, []);
 
-  const loadRecent = useCallback(async (g: Game) => {
-    const ids = g.markets.filter((id) => id !== g.openMarket).slice(-10).reverse();
-    setRecent(await Promise.all(ids.map((id) => api.market(id))));
+  // Resolved and voided markets never change, so each is fetched once;
+  // the rest are refreshed in small batches to go easy on the RPC node.
+  const loadHistory = useCallback(async (g: Game) => {
+    const cache = marketCache.current;
+    const ids = g.markets.filter((id) => id !== g.openMarket);
+    const stale = ids.filter((id) => {
+      const m = cache.get(id);
+      return !m || (m.status !== "resolved" && m.status !== "voided");
+    });
+    for (let i = 0; i < stale.length; i += 8) {
+      const batch = await Promise.all(stale.slice(i, i + 8).map((id) => api.market(id)));
+      batch.forEach((m) => cache.set(m.id, m));
+    }
+    setHistory(ids.map((id) => cache.get(id)).filter((m): m is Market => !!m));
   }, []);
+  const recent = useMemo(() => history.slice(-10).reverse(), [history]);
 
   const loadWallet = useCallback(async (a: string) => {
     const [b, c] = await Promise.all([api.balance(a), api.claimable(a)]);
@@ -137,11 +153,11 @@ export default function KibitzApp() {
   const gameStatus = game?.status;
   useEffect(() => {
     if (!game) return;
-    const t = setTimeout(() => loadRecent(game).catch(() => {}), 0);
+    const t = setTimeout(() => loadHistory(game).catch(() => {}), 0);
     return () => clearTimeout(t);
     // Refresh the history when a market is added or a report lands.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [game?.id, marketCount, game?.ply, gameStatus, loadRecent]);
+  }, [game?.id, marketCount, game?.ply, gameStatus, loadHistory]);
 
   // Score this visitor's calls as results come in.
   useEffect(() => {
@@ -214,6 +230,14 @@ export default function KibitzApp() {
     }
   }
 
+  function pickGame(id: number) {
+    setGameId(id);
+    setHistory([]);
+    setMarket(null);
+    setPick(null);
+    window.history.replaceState(null, "", `?game=${id}`);
+  }
+
   function closeIntro() {
     setIntroOpen(false);
     try { localStorage.setItem(INTRO_KEY, "1"); } catch { /* ignore */ }
@@ -251,6 +275,7 @@ export default function KibitzApp() {
   }, [reveal, calls, addr]);
 
   const whiteToMove = (showFen ?? "").split(" ")[1] !== "b";
+  const mat = material(showFen ?? "");
   const mover = market ? surname(market.whiteToMove ? game?.white ?? "" : game?.black ?? "") : "";
   const [wRes, bRes] = splitResult(game?.status === "finished" ? game.result : "");
 
@@ -271,7 +296,7 @@ export default function KibitzApp() {
       )}
       {reveal && revealVerdict === "win" && <Confetti burstKey={reveal.id} />}
 
-      <main className="mx-auto max-w-7xl space-y-6 px-4 pb-24 pt-6 lg:pb-16">
+      <main className="mx-auto w-full max-w-[1920px] space-y-5 px-3 pb-24 pt-5 sm:px-5 lg:pb-10 2xl:px-8">
         {rpcError && (
           <div className="rounded-xl bg-rose-500/10 px-4 py-2.5 text-sm text-rose-200 ring-1 ring-rose-400/30">
             The testnet is slow to answer right now. Retrying automatically…
@@ -280,7 +305,7 @@ export default function KibitzApp() {
 
         {introOpen && <Intro onClose={closeIntro} />}
 
-        <GameTabs games={games} gameId={gameId} onPick={(id) => { setGameId(id); setRecent([]); setMarket(null); setPick(null); window.history.replaceState(null, "", `?game=${id}`); }} />
+        <div className="xl:hidden"><GameTabs games={games} gameId={gameId} onPick={pickGame} /></div>
 
         {!game ? (
           <div className="glass flex flex-col items-center justify-center rounded-2xl py-28 text-center">
@@ -290,34 +315,56 @@ export default function KibitzApp() {
             </p>
           </div>
         ) : (
-          <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_460px]">
-            <section className="mx-auto w-full max-w-[calc(100vh-300px)] min-w-0 space-y-2.5 lg:min-w-[420px]">
-              <PlayerPlate name={game.black} white={false} toMove={game.status === "live" && !whiteToMove} thinking={open || market?.status === "open"} result={bRes} />
-              <div className="relative">
-                <Board
-                  fen={showFen || "start"}
-                  lastUci={game.lastUci}
-                  candidates={market?.status === "open" ? market.outcomes.map((o) => o.uci) : []}
-                  selected={pick}
-                  hovered={hovered}
-                  interactive={open}
-                  onCall={onBoardCall}
-                />
-                {reveal && <RevealOverlay market={reveal} mover={surname(reveal.whiteToMove ? game.white : game.black)} verdict={revealVerdict} />}
+          <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_400px] xl:grid-cols-[270px_minmax(0,1fr)_400px] 2xl:grid-cols-[320px_minmax(0,1fr)_440px]">
+            {/* Left: the event and the game score, like a broadcast sidebar. */}
+            <aside className="order-3 grid gap-5 sm:grid-cols-[280px_minmax(0,1fr)] lg:col-span-2 xl:sticky xl:top-[84px] xl:order-1 xl:col-span-1 xl:flex xl:h-[calc(100vh-104px)] xl:flex-col">
+              <div className="hidden xl:block"><GameTabs games={games} gameId={gameId} onPick={pickGame} vertical /></div>
+              <EventCard game={game} />
+              <div className="flex max-h-80 min-h-0 xl:max-h-none xl:flex-1 [&>*]:flex-1">
+                <Scoresheet game={game} history={history} current={market} calls={calls} />
               </div>
-              <PlayerPlate name={game.white} white toMove={game.status === "live" && whiteToMove} thinking={open || market?.status === "open"} result={wRes} />
-              <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-white/45">
-                <span>
-                  {cleanLabel(game.label)} · move {moveNumber(game.ply)}
-                  {game.lastSan && <> · last <b className="text-white/75">{game.lastSan}</b></>}
-                </span>
-                <a className="hover:text-white/80" href={`${realmWebPath()}:game/${game.id}`} target="_blank" rel="noreferrer">
-                  View on-chain ↗
-                </a>
+            </aside>
+
+            {/* Centre: the board, as big as the screen allows. */}
+            <section className="order-1 min-w-0 xl:order-2">
+              <div className="mx-auto w-full max-w-[calc(100vh-215px)] space-y-2.5">
+                <PlayerPlate name={game.black} white={false} toMove={game.status === "live" && !whiteToMove} thinking={open || market?.status === "open"} result={bRes}
+                  captured={mat.byBlack} plus={Math.max(0, -mat.diff)} />
+                <div className="flex gap-2.5">
+                  <CrowdBar market={market} />
+                  <div className="relative min-w-0 flex-1">
+                    <Board
+                      fen={showFen || "start"}
+                      lastUci={game.lastUci}
+                      candidates={market?.status === "open" ? market.outcomes.map((o) => o.uci) : []}
+                      selected={pick}
+                      hovered={hovered}
+                      interactive={open}
+                      onCall={onBoardCall}
+                      theme={theme}
+                    />
+                    {reveal && <RevealOverlay market={reveal} mover={surname(reveal.whiteToMove ? game.white : game.black)} verdict={revealVerdict} />}
+                  </div>
+                </div>
+                <PlayerPlate name={game.white} white toMove={game.status === "live" && whiteToMove} thinking={open || market?.status === "open"} result={wRes}
+                  captured={mat.byWhite} plus={Math.max(0, mat.diff)} />
+                <div className="flex flex-wrap items-center justify-between gap-3 px-1 text-xs text-white/45">
+                  <span>
+                    {cleanLabel(game.label)} · move {moveNumber(game.ply)}
+                    {game.lastSan && <> · last <b className="text-white/75">{game.lastSan}</b></>}
+                  </span>
+                  <span className="flex items-center gap-4">
+                    <ThemePicker theme={theme} setTheme={setTheme} />
+                    <a className="hover:text-white/80" href={`${realmWebPath()}:game/${game.id}`} target="_blank" rel="noreferrer">
+                      View on-chain ↗
+                    </a>
+                  </span>
+                </div>
               </div>
             </section>
 
-            <aside className="space-y-4">
+            {/* Right: the market. */}
+            <aside className="order-2 space-y-4 xl:order-3">
               {addr && claims.length > 0 && (
                 <div className="glow-pulse fade-up rounded-2xl bg-gradient-to-br from-gold/25 to-gold/5 p-4 ring-1 ring-gold/50">
                   <div className="font-display text-xl italic text-gold-soft">You won! 🏆</div>
@@ -351,21 +398,17 @@ export default function KibitzApp() {
               ) : (
                 <div className="glass rounded-2xl p-6 text-white/60">
                   <div className="font-display text-2xl italic text-white">The opening</div>
-                  <p className="mt-2 text-sm">Opening moves come straight from preparation, so they&apos;re played instantly. Calls open from move {moveNumber(game.startPly)}.</p>
+                  <p className="mt-2 text-sm">Opening moves come straight from preparation, so they&apos;re played instantly. Calls open from move {plyMove(game.startPly)}.</p>
                 </div>
               )}
 
               {market && showAI && <Commentary market={market} agents={agents} />}
+              {board && <LeaderTable lb={board} me={addr} showAI={showAI} />}
             </aside>
           </div>
         )}
 
         {board && showAI && <VersusBar lb={board} mine={stats} />}
-
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_460px]">
-          <CallHistory markets={recent} calls={calls} />
-          {board && <LeaderTable lb={board} me={addr} showAI={showAI} />}
-        </div>
 
         <footer className="space-y-1 pt-4 text-center text-xs text-white/35">
           <p>
@@ -416,12 +459,12 @@ function Header({ addr, balance, walletFound, onConnect, streak, made, wins, liv
 }) {
   return (
     <header className="sticky top-0 z-40 border-b border-white/5 bg-ink-950/75 backdrop-blur-xl">
-      <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3">
+      <div className="mx-auto flex max-w-[1920px] items-center gap-3 px-3 py-3 sm:px-5 2xl:px-8">
         <div className="flex items-center gap-2.5">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-b from-[#ffd877] to-[#d99a1e] text-xl text-black shadow-[0_6px_20px_-6px_rgba(245,196,81,0.8)]">♞</div>
           <div className="leading-none">
             <div className="font-display text-xl font-bold tracking-tight">Kibitz</div>
-            <div className="text-[10px] uppercase tracking-[0.22em] text-white/40">call the next move</div>
+            <div className="hidden text-[10px] uppercase tracking-[0.22em] text-white/40 sm:block">call the next move</div>
           </div>
         </div>
         {live && (
@@ -445,7 +488,7 @@ function Header({ addr, balance, walletFound, onConnect, streak, made, wins, liv
               <span className="font-mono font-bold text-gold-soft">{balance == null ? "…" : gnot(balance)} GNOT</span>
             </span>
           ) : (
-            <button onClick={onConnect} className="rounded-full bg-white px-4 py-2 text-xs font-bold text-black transition hover:bg-gold">
+            <button onClick={onConnect} className="whitespace-nowrap rounded-full bg-white px-4 py-2 text-xs font-bold text-black transition hover:bg-gold">
               {walletFound ? "Connect Adena" : "Connect wallet"}
             </button>
           )}
@@ -455,10 +498,10 @@ function Header({ addr, balance, walletFound, onConnect, streak, made, wins, liv
   );
 }
 
-function GameTabs({ games, gameId, onPick }: { games: Game[]; gameId: number | null; onPick: (id: number) => void }) {
+function GameTabs({ games, gameId, onPick, vertical }: { games: Game[]; gameId: number | null; onPick: (id: number) => void; vertical?: boolean }) {
   if (games.length <= 1) return null;
   return (
-    <div className="flex gap-2 overflow-x-auto pb-1">
+    <div className={vertical ? "flex max-h-40 flex-col gap-1.5 overflow-y-auto [&>button]:w-full" : "flex gap-2 overflow-x-auto pb-1"}>
       {games.map((g) => {
         const active = g.id === gameId;
         return (
