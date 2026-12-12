@@ -1,0 +1,66 @@
+// Minimal Adena wallet bridge (window.adena, injected by the extension).
+import { config } from "./config";
+
+type AdenaResponse<T = unknown> = { status: "success" | "failure"; code?: number; type?: string; message?: string; data: T };
+
+type Adena = {
+  AddEstablish(name: string): Promise<AdenaResponse>;
+  GetAccount(): Promise<AdenaResponse<{ address: string; chainId: string; coins: string; status: string }>>;
+  SwitchNetwork(chainId: string): Promise<AdenaResponse>;
+  AddNetwork(n: { chainId: string; chainName: string; rpcUrl: string }): Promise<AdenaResponse>;
+  DoContract(tx: {
+    messages: { type: string; value: Record<string, unknown> }[];
+    gasFee: number; gasWanted: number; memo?: string;
+  }): Promise<AdenaResponse<{ hash: string; height: string }>>;
+};
+
+declare global {
+  interface Window { adena?: Adena }
+}
+
+export const hasAdena = () => typeof window !== "undefined" && !!window.adena;
+
+function ok<T>(r: AdenaResponse<T>, what: string): T {
+  if (r.status !== "success") throw new Error(`${what}: ${r.message || r.type || "rejected"}`);
+  return r.data;
+}
+
+/** Connects the wallet and makes sure it is on our chain. Returns the address. */
+export async function connect(): Promise<string> {
+  const a = window.adena;
+  if (!a) throw new Error("Adena wallet not found. Install it from adena.app");
+  await a.AddEstablish("Kibitz");
+  let acc = ok(await a.GetAccount(), "GetAccount");
+  if (acc.chainId !== config.chainId) {
+    const sw = await a.SwitchNetwork(config.chainId);
+    if (sw.status !== "success") {
+      ok(await a.AddNetwork({ chainId: config.chainId, chainName: config.chainName, rpcUrl: config.rpc }), "AddNetwork");
+      ok(await a.SwitchNetwork(config.chainId), "SwitchNetwork");
+    }
+    acc = ok(await a.GetAccount(), "GetAccount");
+  }
+  return acc.address;
+}
+
+/**
+ * Calls a realm function. Storage deposits use the chain default ceiling.
+ * Gas price on onyx-1 is 1 ugnot per 1000 gas.
+ */
+export async function callRealm(caller: string, func: string, args: string[], sendUgnot = 0, gasWanted = 40_000_000) {
+  const a = window.adena;
+  if (!a) throw new Error("Adena wallet not found");
+  const res = await a.DoContract({
+    messages: [{
+      type: "/vm.m_call",
+      value: { caller, send: sendUgnot > 0 ? `${sendUgnot}ugnot` : "", pkg_path: config.realm, func, args },
+    }],
+    gasFee: Math.ceil(gasWanted / 1000),
+    gasWanted,
+  });
+  if (res.status !== "success") {
+    const msg = String(res.message || res.type || "transaction failed");
+    const k = msg.match(/kibitz: [^\n"]*/);
+    throw new Error(k ? k[0] : msg.slice(0, 200));
+  }
+  return res.data;
+}
