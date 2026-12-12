@@ -88,3 +88,9 @@ export const gnot = (ugnot: number, digits = 2) =>
   (ugnot / 1_000_000).toLocaleString("en-US", { maximumFractionDigits: digits });
 
 export const shortAddr = (a: string) => (a.length > 14 ? `${a.slice(0, 7)}…${a.slice(-4)}` : a);
+
+/** Signed GNOT for profit/loss: "+2.39", "-1.2", and "±0" for rounding dust. */
+export const signedGnot = (ugnot: number, digits = 2) => {
+  if (Math.abs(ugnot) < 0.5 * 10 ** (6 - digits)) return "±0";
+  return (ugnot > 0 ? "+" : "") + gnot(ugnot, digits);
+};
