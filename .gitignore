@@ -14,3 +14,4 @@ data/captures/capture.log
 # local AI-assistant instruction files
 CLAUDE.md
 AGENTS.md
+.vercel
