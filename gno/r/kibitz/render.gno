@@ -12,7 +12,7 @@ const realmLink = "/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz"
 
 // Render serves the gnoweb UI:
 //
-//	""            landing: games, Humans vs Machines, how it works
+//	""            landing: games, how it works
 //	game/{id}     board, current market with odds, recent markets
 //	market/{id}   outcomes, bettors, resolution, dispute
 //	leaderboard   P&L table
@@ -46,14 +46,10 @@ func renderHome() string {
 	var b strings.Builder
 	b.WriteString("# Kibitz: call the next move\n\n")
 	b.WriteString("Every move of a top-level chess game is a tiny prediction market. While the player thinks, " +
-		"bet testnet GNOT on their next move. Two AI agents (Stockfish and an LLM) bet on every market too, " +
-		"so you are always playing **against the machines**.\n\n")
+		"bet testnet GNOT on their next move; everyone who called it splits the pool.\n\n")
 	b.WriteString(nav())
 
-	b.WriteString("## Humans vs Machines\n\n")
-	b.WriteString(scoreTable())
-
-	b.WriteString("\n## Games\n\n")
+	b.WriteString("## Games\n\n")
 	if games.Size() == 0 {
 		b.WriteString("No games yet.\n")
 	} else {
@@ -88,21 +84,14 @@ func renderHome() string {
 		"(nobody can bet after seeing the move on a faster feed).\n")
 	b.WriteString("5. After a " + strconv.FormatInt(params.DisputeWindowSec, 10) + "s dispute window anyone can resolve; " +
 		"winners split the whole pool pro rata (parimutuel, " + strconv.FormatInt(params.FeeBps/100, 10) + "% fee) and claim.\n\n")
+	b.WriteString("Two seed bots put small stakes on every market so there is always a pool to win from. " +
+		"They are liquidity, not players: they are marked 🤖 and kept off the leaderboard.\n\n")
 	b.WriteString("Rounding dust kept in the realm: " + gnot(totalDust) + " · Forfeited dispute bonds: " + gnot(forfeitedBonds))
 	if paused {
 		b.WriteString(" · **PAUSED by admin**")
 	}
 	b.WriteString("\n")
 	return b.String()
-}
-
-func scoreTable() string {
-	row := func(name string, s Score) string {
-		return "| " + name + " | " + itoa(s.Markets) + " | " + itoa(s.Wins) + " | " + pct(int64(s.Wins), int64(s.Markets)) +
-			" | " + gnot(s.Staked) + " | " + gnot(s.PnL) + " |\n"
-	}
-	return "| Side | Markets played | Called the move | Hit rate | Staked | P&L |\n| --- | --- | --- | --- | --- | --- |\n" +
-		row("Humans", humans) + row("Machines", machines)
 }
 
 func renderGame(g *Game) string {
@@ -255,10 +244,12 @@ func renderLeaderboard() string {
 	var b strings.Builder
 	b.WriteString("# Leaderboard\n\n")
 	b.WriteString(nav())
-	b.WriteString("## Humans vs Machines\n\n" + scoreTable() + "\n")
+	// Seed bots are market liquidity, not competitors: rank people only.
 	var ps []*Player
 	players.Iterate("", "", func(_ string, v any) bool {
-		ps = append(ps, v.(*Player))
+		if p := v.(*Player); !p.Agent {
+			ps = append(ps, p)
+		}
 		return false
 	})
 	// insertion sort by P&L (descending); player counts are small
@@ -268,6 +259,9 @@ func renderLeaderboard() string {
 		}
 	}
 	b.WriteString("## Players (realized P&L)\n\n| # | Player | Bets | Called it | Staked | P&L |\n| --- | --- | --- | --- | --- | --- |\n")
+	if len(ps) == 0 {
+		b.WriteString("| - | Nobody yet: call a move to get on the board | | | | |\n")
+	}
 	for i, p := range ps {
 		if i >= 100 {
 			break

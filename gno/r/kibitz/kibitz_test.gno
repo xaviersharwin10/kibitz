@@ -428,6 +428,16 @@ func TestRenderAndJSON(t *testing.T) {
 	if !strings.Contains(LeaderboardJSON(), `"machines":{"pnl":1000000`) {
 		t.Fatalf("leaderboard: %s", LeaderboardJSON())
 	}
+	// gnoweb is a people-only market: seed bots are never ranked or framed as rivals.
+	lb := Render("leaderboard")
+	if strings.Contains(lb, "Stockfish") || !strings.Contains(lb, short(alice.String())) {
+		t.Fatalf("leaderboard must list humans only:\n%s", lb)
+	}
+	for _, path := range []string{"", "leaderboard"} {
+		if out := Render(path); strings.Contains(out, "Machines") || strings.Contains(out, "against the machines") {
+			t.Fatalf("%q still frames the market as humans vs machines", path)
+		}
+	}
 }
 
 func TestHelpers(t *testing.T) {
