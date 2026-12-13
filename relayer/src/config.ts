@@ -15,6 +15,7 @@ export const NETWORKS = {
   local: { rpcs: ["http://127.0.0.1:26657"], chainId: "dev" },
   onyx: {
     rpcs: [
+      "https://onyx.rpc.onbloc.xyz", // Onbloc (Adena's team)
       "https://rpc.onyx.testnets.gno.land:443",
       "https://rpc.apollo-validator.eu/gnoland-onyx", // Apollo Validator
       "https://gno.rpc.testnet.cumulo.me", // Cumulo

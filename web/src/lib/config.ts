@@ -4,6 +4,7 @@
 // the chain itself is fine. NEXT_PUBLIC_KIBITZ_RPCS (comma-separated)
 // overrides the list; NEXT_PUBLIC_KIBITZ_RPC pins a single node.
 const ONYX_RPCS = [
+  "https://onyx.rpc.onbloc.xyz", // Onbloc (Adena's team)
   "https://rpc.onyx.testnets.gno.land",
   "https://rpc.apollo-validator.eu/gnoland-onyx", // Apollo Validator
   "https://gno.rpc.testnet.cumulo.me", // Cumulo
