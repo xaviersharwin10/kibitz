@@ -5,7 +5,8 @@
 //
 //   node deploy/worker.ts
 //
-// Env (set as secrets on the host, never in the image):
+// Secrets, each as an env var or as a secret file /etc/secrets/<NAME>
+// (Render's secret files), never in the image:
 //   KIBITZ_MNEMONIC_RELAYER    required
 //   KIBITZ_MNEMONIC_AGENT_SF   optional: without it the Stockfish agent is skipped
 //   KIBITZ_MNEMONIC_AGENT_LLM  optional: without it the Intuition agent is skipped
@@ -19,6 +20,7 @@
 
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,6 +33,20 @@ const log = (...a: unknown[]) => console.log(new Date().toISOString(), "[worker]
 
 // ---- keys ------------------------------------------------------------------------
 
+/** A secret from env or /etc/secrets/<name>, without surrounding quotes.
+ *  A file may also be a KEY=value file: then its MNEMONIC= line is used. */
+function secret(name: string): string | undefined {
+  const file = join(env.SECRETS_DIR ?? "/etc/secrets", name);
+  let v = env[name] ?? (existsSync(file) ? readFileSync(file, "utf8") : undefined);
+  delete env[name];
+  v = v?.match(/^MNEMONIC=(.*)$/m)?.[1] ?? v;
+  // Pasted values often keep the quotes from a .env file.
+  return v?.trim().replace(/^(["'])(.*)\1$/s, "$2").trim() || undefined;
+}
+
+const gemini = secret("GEMINI_API_KEY");
+if (gemini) env.GEMINI_API_KEY = gemini;
+
 const KEYS = [
   { name: "kibitz-relayer", secret: "KIBITZ_MNEMONIC_RELAYER", required: true },
   { name: "kibitz-agent-sf", secret: "KIBITZ_MNEMONIC_AGENT_SF", required: false },
@@ -39,9 +55,7 @@ const KEYS = [
 
 const imported = new Set<string>();
 for (const k of KEYS) {
-  // Pasted values often keep the quotes from a .env file.
-  const mnemonic = env[k.secret]?.trim().replace(/^(["'])(.*)\1$/s, "$2").trim();
-  delete env[k.secret];
+  const mnemonic = secret(k.secret);
   if (!mnemonic) {
     if (k.required) throw new Error(`${k.secret} is not set`);
     log(`${k.secret} not set; skipping ${k.name}`);

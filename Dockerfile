@@ -1,5 +1,5 @@
 # Relayer + agents in one container (see deploy/worker.ts).
-# Build from the repo root:  docker build -f deploy/Dockerfile -t kibitz-worker .
+# Build from the repo root:  docker build -t kibitz-worker .
 
 # gnokey signs every transaction; build it from the gno release onyx-1 runs.
 FROM golang:1.25-bookworm AS gnokey
