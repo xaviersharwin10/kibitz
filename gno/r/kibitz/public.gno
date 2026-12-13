@@ -94,10 +94,11 @@ func OpenMarket(cur realm, gameID, ply int, fen, candidatesUCI, candidatesSAN st
 	return openMarket(caller(cur), gameID, ply, fen, splitList(candidatesUCI), splitList(candidatesSAN), now(), runtime.ChainHeight())
 }
 
-// ReportMove reports the real move for ply (UCI, with SAN for display).
-func ReportMove(cur realm, gameID, ply int, uci, san string) {
+// ReportMove reports the real move for ply (UCI, with SAN for display) and
+// when it was played (unix seconds; 0 if unknown).
+func ReportMove(cur realm, gameID, ply int, uci, san string, playedAt int64) {
 	noCoins(cur)
-	reportMove(caller(cur), gameID, ply, uci, san, now())
+	reportMove(caller(cur), gameID, ply, uci, san, playedAt, now())
 }
 
 // EndGame finishes a game with its result (1-0, 0-1, 1/2-1/2 or *).

@@ -72,7 +72,7 @@ func TestHappyPath(t *testing.T) {
 	placeBet(dave, m.ID, 0, 1_000_000, t0+7)  // e4
 	placeBet(frank, m.ID, 2, 5_000_000, t0+8) // Nf3
 
-	reportMove(relay, g.ID, 1, "e2e4", "e4", t0+61)
+	reportMove(relay, g.ID, 1, "e2e4", "e4", 0, t0+61)
 	if m.Status != StatusReported || m.Winner != 0 || g.Ply != 1 || g.LastSAN != "e4" {
 		t.Fatalf("after report: status %s winner %d ply %d", m.Status, m.Winner, g.Ply)
 	}
@@ -114,7 +114,7 @@ func TestOtherWins(t *testing.T) {
 	m := open1(t, g)
 	placeBet(alice, m.ID, 3, 1_000_000, t0+1) // Other
 	placeBet(bob, m.ID, 0, 1_000_000, t0+1)
-	reportMove(relay, g.ID, 1, "c2c4", "c4", t0+60) // not a candidate
+	reportMove(relay, g.ID, 1, "c2c4", "c4", 0, t0+60) // not a candidate
 	if m.Winner != 3 {
 		t.Fatalf("winner %d, want Other", m.Winner)
 	}
@@ -130,7 +130,7 @@ func TestNobodyOnWinnerRefunds(t *testing.T) {
 	m := open1(t, g)
 	placeBet(alice, m.ID, 1, 2_000_000, t0+1)
 	placeBet(bob, m.ID, 2, 1_000_000, t0+1)
-	reportMove(relay, g.ID, 1, "e2e4", "e4", t0+60)
+	reportMove(relay, g.ID, 1, "e2e4", "e4", 0, t0+60)
 	resolveMarket(m.ID, t0+660)
 	if !m.Refund || m.stake(alice).Payout != 2_000_000 || m.stake(bob).Payout != 1_000_000 {
 		t.Fatal("expected full refunds")
@@ -148,8 +148,8 @@ func TestEarlyReportVoids(t *testing.T) {
 	g := newGame(t)
 	m := open1(t, g)
 	placeBet(alice, m.ID, 0, 1_000_000, t0+1)
-	reportMove(relay, g.ID, 1, "e2e4", "e4", t0+30) // window still open
-	if m.Status != StatusVoided || !strings.Contains(m.VoidReason, "before betting closed") {
+	reportMove(relay, g.ID, 1, "e2e4", "e4", 0, t0+30) // window still open
+	if m.Status != StatusVoided || !strings.Contains(m.VoidReason, "played before betting closed") {
 		t.Fatalf("status %s reason %q", m.Status, m.VoidReason)
 	}
 	if g.Ply != 1 || g.OpenMarket != 0 {
@@ -159,6 +159,40 @@ func TestEarlyReportVoids(t *testing.T) {
 		t.Fatal("voided market must refund")
 	}
 	mustPanic(t, "not reported", func() { resolveMarket(m.ID, t0+9999) })
+}
+
+// A live move played inside the window voids the market even when its
+// report only lands after betting closed (a slow feed must not hide it).
+func TestEarlyPlayedLateReportVoids(t *testing.T) {
+	reset(t)
+	g := newGame(t)
+	m := open1(t, g)
+	placeBet(alice, m.ID, 0, 1_000_000, t0+1)
+	reportMove(relay, g.ID, 1, "e2e4", "e4", t0+50, t0+70) // played at 50s of a 60s window
+	if m.Status != StatusVoided || !strings.Contains(m.VoidReason, "played before betting closed") {
+		t.Fatalf("status %s reason %q", m.Status, m.VoidReason)
+	}
+	if claim(alice, m.ID) != 1_000_000 {
+		t.Fatal("voided market must refund")
+	}
+}
+
+// A move played after the window settles normally; a playedAt in the
+// future is treated as "now", so a skewed relayer clock cannot forge it.
+func TestPlayedAtAfterCloseAndClamp(t *testing.T) {
+	reset(t)
+	g := newGame(t)
+	m := open1(t, g)
+	placeBet(alice, m.ID, 0, 1_000_000, t0+1)
+	reportMove(relay, g.ID, 1, "e2e4", "e4", t0+65, t0+80)
+	if m.Status != StatusReported || m.PlayedAt != t0+65 || m.ReportedAt != t0+80 {
+		t.Fatalf("status %s playedAt %d reportedAt %d", m.Status, m.PlayedAt, m.ReportedAt)
+	}
+	m2 := getMarket(openMarket(relay, g.ID, 2, g.FEN, []string{"e7e5", "c7c5", "e7e6"}, []string{"e5", "c5", "e6"}, t0+80, 10))
+	reportMove(relay, g.ID, 2, "e7e5", "e5", t0+9999, t0+150)
+	if m2.Status != StatusReported || m2.PlayedAt != t0+150 {
+		t.Fatalf("future playedAt must clamp to now: %s %d", m2.Status, m2.PlayedAt)
+	}
 }
 
 func TestBetRules(t *testing.T) {
@@ -180,7 +214,7 @@ func TestBetRules(t *testing.T) {
 	if st.Total != 1_500_000 || len(m.Stakes) != 1 {
 		t.Fatalf("stake %+v", st)
 	}
-	reportMove(relay, g.ID, 1, "e2e4", "e4", t0+60)
+	reportMove(relay, g.ID, 1, "e2e4", "e4", 0, t0+60)
 	mustPanic(t, "market is reported", func() { placeBet(bob, m.ID, 0, 1_000_000, t0+61) })
 }
 
@@ -191,10 +225,10 @@ func TestRelayerOnly(t *testing.T) {
 	mustPanic(t, "relayer only", func() {
 		openMarket(eve, g.ID, 1, g.FEN, []string{"e2e4"}, []string{"e4"}, t0, 1)
 	})
-	mustPanic(t, "relayer only", func() { reportMove(eve, g.ID, 1, "e2e4", "e4", t0) })
+	mustPanic(t, "relayer only", func() { reportMove(eve, g.ID, 1, "e2e4", "e4", 0, t0) })
 	mustPanic(t, "relayer only", func() { endGame(eve, g.ID, "1-0", t0) })
 	// admin may act as relayer
-	reportMove(admin, g.ID, 1, "e2e4", "e4", t0)
+	reportMove(admin, g.ID, 1, "e2e4", "e4", 0, t0)
 }
 
 func TestOpenMarketValidation(t *testing.T) {
@@ -231,11 +265,11 @@ func TestOpenMarketValidation(t *testing.T) {
 func TestReportValidation(t *testing.T) {
 	reset(t)
 	g := newGame(t)
-	mustPanic(t, "illegal move", func() { reportMove(relay, g.ID, 1, "e2e5", "e5", t0) })
-	mustPanic(t, "malformed", func() { reportMove(relay, g.ID, 1, "e4", "e4", t0) })
-	mustPanic(t, "expected ply 1", func() { reportMove(relay, g.ID, 2, "e2e4", "e4", t0) })
-	reportMove(relay, g.ID, 1, "e2e4", "e4", t0)
-	mustPanic(t, "expected ply 2", func() { reportMove(relay, g.ID, 1, "e2e4", "e4", t0) }) // never double-report
+	mustPanic(t, "illegal move", func() { reportMove(relay, g.ID, 1, "e2e5", "e5", 0, t0) })
+	mustPanic(t, "malformed", func() { reportMove(relay, g.ID, 1, "e4", "e4", 0, t0) })
+	mustPanic(t, "expected ply 1", func() { reportMove(relay, g.ID, 2, "e2e4", "e4", 0, t0) })
+	reportMove(relay, g.ID, 1, "e2e4", "e4", 0, t0)
+	mustPanic(t, "expected ply 2", func() { reportMove(relay, g.ID, 1, "e2e4", "e4", 0, t0) }) // never double-report
 	if g.Ply != 1 {
 		t.Fatal("failed reports must not advance the game")
 	}
@@ -245,7 +279,7 @@ func TestCheckmateEndsGame(t *testing.T) {
 	reset(t)
 	g := newGame(t)
 	for i, mv := range []string{"f2f3", "e7e5", "g2g4", "d8h4"} {
-		reportMove(relay, g.ID, i+1, mv, mv, t0)
+		reportMove(relay, g.ID, i+1, mv, mv, 0, t0)
 	}
 	if g.Status != GameFinished || g.Result != "0-1" {
 		t.Fatalf("status %s result %s", g.Status, g.Result)
@@ -274,7 +308,7 @@ func TestDisputeUpheld(t *testing.T) {
 	m := open1(t, g)
 	placeBet(alice, m.ID, 0, 1_000_000, t0+1) // e4
 	placeBet(bob, m.ID, 1, 1_000_000, t0+1)   // d4
-	reportMove(relay, g.ID, 1, "e2e4", "e4", t0+60)
+	reportMove(relay, g.ID, 1, "e2e4", "e4", 0, t0+60)
 	mustPanic(t, "exactly", func() { openDispute(bob, m.ID, "d2d4", 5, t0+70) })
 	mustPanic(t, "that is the reported move", func() { openDispute(bob, m.ID, "e2e4", 1_000_000, t0+70) })
 	mustPanic(t, "malformed", func() { openDispute(bob, m.ID, "xx", 1_000_000, t0+70) })
@@ -295,7 +329,7 @@ func TestDisputeRejectedAndWindow(t *testing.T) {
 	reset(t)
 	g := newGame(t)
 	m := open1(t, g)
-	reportMove(relay, g.ID, 1, "e2e4", "e4", t0+60)
+	reportMove(relay, g.ID, 1, "e2e4", "e4", 0, t0+60)
 	mustPanic(t, "window closed", func() { openDispute(eve, m.ID, "d2d4", 1_000_000, t0+660) })
 	openDispute(eve, m.ID, "d2d4", 1_000_000, t0+100)
 	_, amt := decideDispute(admin, m.ID, false, t0+200)
@@ -316,7 +350,7 @@ func TestDustConservation(t *testing.T) {
 	placeBet(bob, m.ID, 0, 100_000, t0+1)
 	placeBet(carol, m.ID, 0, 100_000, t0+1)
 	placeBet(eve, m.ID, 1, 100_001, t0+1)
-	reportMove(relay, g.ID, 1, "e2e4", "e4", t0+60)
+	reportMove(relay, g.ID, 1, "e2e4", "e4", 0, t0+60)
 	resolveMarket(m.ID, t0+660)
 	// 400001 shared by three equal stakes: 133333 each, dust 2
 	if m.stake(alice).Payout != 133_333 || m.Dust != 2 || totalDust != 2 {
@@ -336,7 +370,7 @@ func TestBettorCap(t *testing.T) {
 	}
 	mustPanic(t, "market is full", func() { placeBet(alice, m.ID, 0, 100_000, t0+1) })
 	placeBet(testutils.TestAddress("b0"), m.ID, 1, 100_000, t0+1) // existing bettors may add
-	reportMove(relay, g.ID, 1, "e2e4", "e4", t0+60)
+	reportMove(relay, g.ID, 1, "e2e4", "e4", 0, t0+60)
 	resolveMarket(m.ID, t0+660) // bounded settlement loop
 }
 
@@ -395,6 +429,9 @@ func TestRenderAndJSON(t *testing.T) {
 	if !strings.Contains(Render("market/1"), short(dave.String())) {
 		t.Fatal("market page must list bettors")
 	}
+	if realmLink != "/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz" || !strings.Contains(Render(""), "]("+realmLink+":leaderboard)") {
+		t.Fatalf("realm link %q must come from the package path", realmLink)
+	}
 	if !strings.Contains(Render("nope"), "Not found") {
 		t.Fatal("unknown path")
 	}
@@ -410,7 +447,7 @@ func TestRenderAndJSON(t *testing.T) {
 	if !strings.Contains(ParamsJSON(), `"relayer":"`+relay.String()+`"`) {
 		t.Fatal("params json")
 	}
-	reportMove(relay, g.ID, 1, "d2d4", "d4", t0+60)
+	reportMove(relay, g.ID, 1, "d2d4", "d4", 0, t0+60)
 	resolveMarket(m.ID, t0+660)
 	if ClaimableJSON(dave.String()) != `[{"market":1,"amount":3000000}]` {
 		t.Fatalf("claimable: %s", ClaimableJSON(dave.String()))

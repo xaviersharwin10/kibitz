@@ -56,6 +56,8 @@ export type Ply = {
   fenBefore: string;
   fenAfter: string;
   clk: string | null;
+  /** Live only: unix seconds when the relayer first saw this move on the feed. */
+  seenAt?: number;
 };
 
 /** Replays a parsed game with chess.js, validating every move. */

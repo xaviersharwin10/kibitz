@@ -12,6 +12,7 @@
 package kibitz
 
 import (
+	"strings"
 	"chain/runtime/unsafe"
 	"strconv"
 
@@ -123,6 +124,7 @@ type Market struct {
 	ReportedUCI  string
 	ReportedSAN  string
 	ReportedAt   int64
+	PlayedAt     int64 // when the move was played, as the relayer saw it (<= ReportedAt)
 	Winner       int // outcome index, -1 until reported
 	DisputeUntil int64
 	Dispute      *DisputeInfo
@@ -149,7 +151,7 @@ var (
 	relayer address
 	paused  bool
 	params  = Params{
-		BetWindowSec:     60,
+		BetWindowSec:     30,
 		DisputeWindowSec: 600,
 		MinBet:           100_000,    // 0.1 GNOT
 		MaxBet:           10_000_000, // 10 GNOT
@@ -183,6 +185,7 @@ func init() {
 		admin = defaultAdmin
 	}
 	relayer = admin
+	realmLink = strings.TrimPrefix(unsafe.CurrentRealm().PkgPath(), "gno.land")
 }
 
 // key formats an id so avl iteration order equals numeric order.

@@ -15,6 +15,6 @@ services:
       - key: KIBITZ_NETWORK
         value: onyx
       - key: RELAYER_ARGS
-        value: --window 90
+        value: --window 30
       - key: KIBITZ_MNEMONIC_RELAYER
         sync: false

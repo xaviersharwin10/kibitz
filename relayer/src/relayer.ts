@@ -151,7 +151,9 @@ async function runGame(source: MoveSource, gameId: number, opts: { movetime: num
 
       // 4. report it
       try {
-        await call(config.keys.relayer, "ReportMove", [gameId, next, ply.uci, ply.san]);
+        // Live sends when the move appeared on the feed; replay sends 0 ("now"),
+        // since a replay's moves are public history anyway.
+        await call(config.keys.relayer, "ReportMove", [gameId, next, ply.uci, ply.san, ply.seenAt ?? 0]);
         log(`ply ${next}: reported ${ply.san} (${ply.uci})`);
       } catch (e) {
         if (e instanceof TxError && /expected ply/.test(e.reason)) {

@@ -98,7 +98,7 @@ func marketJSON(m *Market) string {
 		raw("whiteToMove", bstr(m.WhiteToMove)).raw("outcomes", arr(outs)).num("total", m.book().Total()).
 		num("openedAt", m.OpenedAt).num("closeAt", m.CloseAt).str("status", m.Status).
 		raw("bettingOpen", bstr(m.Status == StatusOpen && time.Now().Unix() < m.CloseAt)).
-		str("reportedUci", m.ReportedUCI).str("reportedSan", m.ReportedSAN).num("reportedAt", m.ReportedAt).
+		str("reportedUci", m.ReportedUCI).str("reportedSan", m.ReportedSAN).num("reportedAt", m.ReportedAt).num("playedAt", m.PlayedAt).
 		num("winner", int64(m.Winner)).num("disputeUntil", m.DisputeUntil).raw("refund", bstr(m.Refund)).
 		num("distributed", m.Distributed).num("paid", m.Paid).num("dust", m.Dust).str("voidReason", m.VoidReason).
 		raw("bettors", arr(bettors)).num("now", time.Now().Unix())

@@ -51,7 +51,7 @@ Lichess broadcast (live PGN)          data/captures/*.pgn (replay)
 ### One market per ply
 
 1. **Open.** When it is a player's turn (from ply 16 on, so instant opening moves are skipped), the relayer asks Stockfish for its top 3 moves and calls `OpenMarket(game, ply, fen, candidates)`. The realm checks that the FEN matches **its own** stored position for the game and that every candidate is **legal** in it. The outcomes are those 3 moves plus **Other**.
-2. **Bet.** For a fixed window (default 60 s) any player can call `Bet(market, outcome)` with GNOT attached, straight from their wallet. The relayer and admin keys are refused, because they see each move first.
+2. **Bet.** For a fixed window (default 30 s) any player can call `Bet(market, outcome)` with GNOT attached, straight from their wallet. The relayer and admin keys are refused, because they see each move first.
 3. **Report.** When the real move arrives, the relayer calls `ReportMove(game, ply, uci)`. The realm **plays the move with its own chess engine**, refuses it if it is illegal, and updates the position. A report also tells the realm which outcome won.
 4. **Dispute window.** Anyone can dispute a report by posting a bond. The admin decides disputes (see Trust model).
 5. **Resolve and claim.** After the window anyone can call `Resolve`. Winners pull their payout with `Claim`. The realm never loops over sends.
@@ -80,7 +80,7 @@ moves; if nobody else bet, you get your stake back.
 | --- | --- |
 | Move legality | **On-chain.** Every candidate and every reported move is checked by the vendored GnoChess engine against the realm's own position. A relayer cannot report an illegal move or open a market on a position that is not the real game state. |
 | Which legal move was played | **Trusted relayer, plus a dispute window.** The relayer could report a legal move that was not played. Anyone can dispute with a bond during the window (default 10 min, 3 min on our onyx deployment for faster replays); in this MVP the **admin** decides disputes. |
-| Front-running | If a move is reported **before** the betting window closes, the market is **voided and refunded**: someone might have seen the move on a faster feed. Opening moves (before the start ply) get no market. |
+| Front-running | If a move was **played** before the betting window closed, the market is **voided and refunded**: someone might have seen it on a faster feed. `ReportMove` carries the time the relayer first saw the move on the Lichess feed, so a report that arrives late cannot hide an early move. That time is relayer-supplied (a future time counts as "now"), and it is only as early as the broadcast itself, which may be delayed. Replays send no time: their moves are public history. Opening moves (before the start ply) get no market. |
 | Funds | Pull-based claims; checks-effects-interactions on every payout; the bettor count per market is capped (100) so settlement is bounded. |
 | Who bets | Players only. The relayer and admin keys are refused by the realm, and bets must come directly from a wallet. |
 | Admin powers | Set relayer, params, pause, void a market (refund), decide disputes. Each one is written to a public audit log (`:audit`). |

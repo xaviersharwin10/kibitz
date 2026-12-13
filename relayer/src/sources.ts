@@ -159,6 +159,11 @@ export class LiveSource implements MoveSource {
     const plies = replay(g);
     // Never go backwards: a shorter PGN is an upstream correction we cannot undo on chain.
     if (plies.length > this.plies.length) {
+      // Stamp each new move with when we first saw it: the realm voids a
+      // market whose move was played before betting closed. (After a
+      // reconnect the stamp is late, never early, so it can't void unfairly.)
+      const seenAt = Math.floor(Date.now() / 1000);
+      for (let i = 0; i < plies.length; i++) plies[i].seenAt = this.plies[i]?.seenAt ?? seenAt;
       for (let i = 0; i < this.plies.length; i++) {
         if (plies[i].uci !== this.plies[i].uci) {
           console.log(new Date().toISOString(), `[live] WARNING: ply ${i + 1} changed upstream (${this.plies[i].uci} -> ${plies[i].uci})`);

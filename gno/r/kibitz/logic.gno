@@ -194,7 +194,11 @@ func placeBet(bettor address, marketID, outcome int, amount int64, now int64) {
 // If a market is waiting on this ply it becomes "reported", unless its
 // betting window is still open: then someone may have seen the move on a
 // faster feed, so the market is voided and refunded (anti-front-running).
-func reportMove(actor address, gameID, ply int, uci, san string, now int64) {
+// playedAt is when the move was actually played, as the relayer saw it on
+// its feed (unix seconds). 0 or a time in the future means "now". A move
+// played before betting closed voids the market even if its report arrives
+// later, so a slow report cannot hide an early move.
+func reportMove(actor address, gameID, ply int, uci, san string, playedAt, now int64) {
 	assertRelayer(actor)
 	g := getGame(gameID)
 	if g.Status != GameLive {
@@ -219,13 +223,17 @@ func reportMove(actor address, gameID, ply int, uci, san string, now int64) {
 	if g.OpenMarket != 0 {
 		m := getMarket(g.OpenMarket)
 		g.OpenMarket = 0
-		if now < m.CloseAt {
-			voidMarket(m, "move reported before betting closed", now)
+		if playedAt <= 0 || playedAt > now {
+			playedAt = now
+		}
+		if playedAt < m.CloseAt {
+			voidMarket(m, "move played before betting closed", now)
 		} else {
 			m.Status = StatusReported
 			m.ReportedUCI = uci
 			m.ReportedSAN = g.LastSAN
 			m.ReportedAt = now
+			m.PlayedAt = playedAt
 			m.Winner = winnerIndex(m, uci)
 			m.DisputeUntil = now + params.DisputeWindowSec
 			chain.Emit("MoveReported", "market", strconv.Itoa(m.ID), "uci", uci, "winner", strconv.Itoa(m.Winner))

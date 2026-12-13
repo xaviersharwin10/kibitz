@@ -29,9 +29,9 @@ Kibitz turns each move of a grandmaster chess game into a tiny parimutuel market
 
 **How a market works.**
 1. When it is a player's turn, a relayer opens a market with Stockfish's top three candidate moves plus "something else". The realm checks the position matches its own copy of the game and that every candidate is legal.
-2. For a fixed window anyone can bet, from the web app (with Adena) or straight from gnoweb. The odds are each move's share of the pool.
+2. For a fixed window (30 seconds by default) anyone can bet, from the web app (with Adena) or straight from gnoweb. The odds are each move's share of the pool.
 3. The real move arrives. The realm plays it with its own chess engine, refuses it if illegal, and settles. Winners split the whole pool, pro rata. There is no house, and the fee is 0%.
-4. A move reported before betting closed voids the market and refunds everyone, because someone might have seen it on a faster feed. A dispute window with a bond guards against a wrong (but legal) report.
+4. A move played before betting closed voids the market and refunds everyone, even if its report arrives later, because someone might have seen it on a faster feed. A dispute window with a bond guards against a wrong (but legal) report.
 
 **Built for a small crowd.** A parimutuel pool needs people on different moves, and a new app has few visitors.
 - Kibitz has no catalogue of games. It runs a few famous games on one board, one at a time, like a TV channel:

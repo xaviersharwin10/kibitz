@@ -8,7 +8,9 @@ import (
 	"gno.land/p/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/svg"
 )
 
-const realmLink = "/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz"
+// realmLink is this realm's gnoweb path (e.g. /r/<addr>/kibitz), read at
+// init so the same code serves any deployment path.
+var realmLink string
 
 // Render serves the gnoweb UI:
 //

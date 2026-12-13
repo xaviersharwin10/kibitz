@@ -47,7 +47,7 @@ func main(cur realm) {
 
 	testing.SkipHeights(3) // 15s of block time: betting window over
 	testing.SetRealm(testing.NewUserRealm(admin))
-	kibitz.ReportMove(cross(cur), gid, 1, "e2e4", "e4")
+	kibitz.ReportMove(cross(cur), gid, 1, "e2e4", "e4", 0)
 	kibitz.Resolve(cross(cur), mid)
 
 	testing.SetRealm(testing.NewUserRealm(alice))
