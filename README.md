@@ -204,7 +204,9 @@ Docker container ([`Dockerfile`](Dockerfile), [`deploy/worker.ts`](deploy/worker
 on a free Render web service: the worker imports the three keys from secret
 files into a fresh keybase on every boot, restarts any process that dies and
 serves `/health`, which an outside cron pings so the free instance never
-sleeps. `docker build -t kibitz-worker .` builds the same image locally.
+sleeps. Both the relayer and the web app fail over between three onyx-1 RPC
+nodes (official, Apollo Validator, Cumulo), because the official one has
+outages while the chain itself keeps running. `docker build -t kibitz-worker .` builds the same image locally.
 
 ## Repository
 
@@ -235,6 +237,7 @@ docs/VERIFY.md       verification notes: Gno v1.8 idioms, onyx facts, Lichess AP
 - **GnoChess** engine by Morgan Bazalgette and contributors ([gnolang/gnochess](https://github.com/gnolang/gnochess), GPL-3.0). It is vendored and modified; every change is marked `Kibitz:`.
 - **Lichess** broadcast API for the World Championship PGNs, and the Lichess masters database for the 1999 and 2013 classics (`data/classics/`).
 - **Stockfish** ([stockfishchess.org](https://stockfishchess.org)) through [stockfish.js](https://github.com/nmrugg/stockfish.js) (GPL-3.0).
+- Public onyx-1 RPC nodes run by **Apollo Validator** and **Cumulo**: the relayer and web app fail over to them when the official RPC is down.
 - [chess.js](https://github.com/jhlywa/chess.js) (BSD-2), [react-chessboard](https://github.com/Clariity/react-chessboard) (MIT), Next.js, Tailwind.
 
 Full attributions are in [NOTICE](NOTICE).

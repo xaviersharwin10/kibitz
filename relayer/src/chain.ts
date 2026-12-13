@@ -19,9 +19,9 @@ const QUERY_ATTEMPTS = 8;
 // in the list when it fails (network error, 5xx, timeout), wrap around.
 let rpcIdx = 0;
 export const rpc = () => config.rpcs[rpcIdx];
-function failover(why: string) {
-  if (config.rpcs.length < 2) return;
-  const from = rpc();
+function failover(from: string, why: string) {
+  // Several requests in flight fail together; only the first one moves on.
+  if (config.rpcs.length < 2 || from !== rpc()) return;
   rpcIdx = (rpcIdx + 1) % config.rpcs.length;
   log(`RPC ${from} failing (${why.slice(0, 80)}); switching to ${rpc()}`);
 }
@@ -32,12 +32,13 @@ const NETWORK_ERR = /unable to (call|send|unmarshal)|deadline exceeded|timeout|t
 
 async function abciQuery(path: string, data: string): Promise<string> {
   for (let attempt = 1; ; attempt++) {
+    const node = rpc();
     try {
-      return await abciQueryOnce(path, data);
+      return await abciQueryOnce(node, path, data);
     } catch (e) {
       const msg = (e as Error).message;
       if (/kibitz: /.test(msg) || attempt >= QUERY_ATTEMPTS) throw e;
-      failover(msg);
+      failover(node, msg);
       const wait = Math.min(1000 * 2 ** (attempt - 1), 15_000);
       log(`query ${path} failed (${msg.slice(0, 120)}); retry ${attempt}/${QUERY_ATTEMPTS - 1} in ${wait}ms`);
       await sleep(wait);
@@ -45,8 +46,8 @@ async function abciQuery(path: string, data: string): Promise<string> {
   }
 }
 
-async function abciQueryOnce(path: string, data: string): Promise<string> {
-  const url = `${rpc()}/abci_query?path=${encodeURIComponent(JSON.stringify(path))}&data=${encodeURIComponent(Buffer.from(data).toString("base64"))}`;
+async function abciQueryOnce(node: string, path: string, data: string): Promise<string> {
+  const url = `${node}/abci_query?path=${encodeURIComponent(JSON.stringify(path))}&data=${encodeURIComponent(Buffer.from(data).toString("base64"))}`;
   const res = await fetch(url, { signal: AbortSignal.timeout(QUERY_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`abci_query ${path}: HTTP ${res.status}`);
   const body = (await res.json()) as any;
@@ -153,7 +154,8 @@ async function callNow(
   const retries = opts.retries ?? 4;
   const remoteAt = argv.indexOf("-remote") + 1;
   for (let attempt = 0; ; attempt++) {
-    argv[remoteAt] = gnokeyRemote(rpc());
+    const node = rpc();
+    argv[remoteAt] = gnokeyRemote(node);
     let { code, out } = await run(config.gnokey, argv, keyPassword(keyName) + "\n");
     // gnokey's keybase is a single-process LevelDB: when the relayer and
     // agents sign at the same moment one of them fails to open it. That
@@ -178,7 +180,7 @@ async function callNow(
     if (PERMANENT.test(msg) || attempt >= retries) {
       throw new TxError(func, msg);
     }
-    if (NETWORK_ERR.test(msg)) failover(msg);
+    if (NETWORK_ERR.test(msg)) failover(node, msg);
     const wait = 1500 * 2 ** attempt;
     log(`${keyName} ${func} failed (${msg}); retry ${attempt + 1}/${retries} in ${wait}ms`);
     await sleep(wait);
