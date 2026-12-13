@@ -1,0 +1,16 @@
+**/node_modules
+**/.next
+.git
+web
+!web/src/lib/showcase.json
+agents/logs
+relayer/state
+**/*.secret
+**/*.mnemonic
+**/.env
+**/.env.*
+CLAUDE.md
+AGENTS.md
+docs
+gno
+third_party

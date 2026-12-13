@@ -28,7 +28,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const stateFile = join(here, "..", "state", `${config.network}.json`);
 
 type GameView = {
-  id: number; label: string; fen: string; ply: number; startPly: number; windowSec: number;
+  id: number; label: string; mode: string; fen: string; ply: number; startPly: number; windowSec: number;
   status: string; result: string; openMarket: number; lastUci: string;
 };
 type MarketView = { id: number; closeAt: number; status: string; bettors: unknown[]; ply: number };
@@ -57,6 +57,11 @@ function saveState(s: Record<string, number>) {
   mkdirSync(dirname(stateFile), { recursive: true });
   writeFileSync(stateFile, JSON.stringify(s, null, 2) + "\n");
 }
+
+/** The 50 newest games on chain, newest first. The chain, not the state
+ *  file, is the source of truth: a hosted relayer starts each boot with an
+ *  empty disk and must find its place again from the realm alone. */
+const recentGames = () => qjson<GameView[]>("GamesJSON(50)");
 
 // ---- setup ---------------------------------------------------------------
 
@@ -215,6 +220,13 @@ async function ensureGame(label: string, mode: "live" | "replay", white: string,
       return g.id;
     }
   }
+  const onChain = (await recentGames()).find((g) => g.label === label && g.mode === mode && g.status === "live");
+  if (onChain) {
+    state[stateKey] = onChain.id;
+    saveState(state);
+    log(`resuming game #${onChain.id} (${label}) at ply ${onChain.ply}, found on chain`);
+    return onChain.id;
+  }
   const res = await call(config.keys.relayer, "CreateGame", [
     label, mode, white, black, Number(opt["start-ply"] ?? 0), Number(opt["window"] ?? 0),
   ]);
@@ -246,21 +258,14 @@ async function showcase(opt: Record<string, string>) {
   const window = Number(opt["window"] ?? p.betWindowSec);
   const intermission = Number(opt["intermission"] ?? list.intermissionSec);
 
-  // Resume: a playlist game still live on chain (from an earlier run) comes first.
-  const state = loadState();
-  let i = Number(opt["from"] ?? 0);
-  for (let k = 0; k < list.games.length; k++) {
-    const id = state[`replay:${list.games[k].label}`];
-    // Only "unknown game" counts as not live; a network error must not make
-    // us start a second game next to a live one.
-    const g = id ? await qjson<GameView>(`GameJSON(${id})`).catch((e: Error) => {
-      if (/kibitz: /.test(e.message)) return null;
-      throw e;
-    }) : null;
-    if (g?.status === "live") {
-      i = k;
-      break;
-    }
+  // Resume from the chain: the newest playlist game decides where we are.
+  // Still live: carry on with it. Finished: the one after it is next.
+  let i = 0;
+  if (opt["from"] !== undefined) i = Number(opt["from"]);
+  else {
+    const labels = list.games.map((g) => g.label);
+    const last = (await recentGames()).find((g) => labels.includes(g.label));
+    if (last) i = labels.indexOf(last.label) + (last.status === "live" ? 0 : 1);
   }
 
   const resolver = setInterval(() => void resolveDue().catch((e) => log("resolver:", e.message)), 15_000);

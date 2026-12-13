@@ -1,0 +1,135 @@
+// Hosted runner: one container that runs the relayer's showcase loop and
+// both agents, restarts any of them that dies, and answers GET /health so a
+// free web-service host (Render) sees traffic and an outside cron ping can
+// keep it awake.
+//
+//   node deploy/worker.ts
+//
+// Env (set as secrets on the host, never in the image):
+//   KIBITZ_MNEMONIC_RELAYER    required
+//   KIBITZ_MNEMONIC_AGENT_SF   optional: without it the Stockfish agent is skipped
+//   KIBITZ_MNEMONIC_AGENT_LLM  optional: without it the Intuition agent is skipped
+//   GEMINI_API_KEY             optional: the Intuition agent falls back to a heuristic
+//   RELAYER_ARGS               default "--window 90"
+//   PORT                       set by the host
+//
+// The keys are imported into a fresh gnokey keybase on every boot under a
+// random password, and the mnemonics are removed from the environment the
+// children see. Nothing is written outside GNO_HOME and the app's log dirs.
+
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { createServer } from "node:http";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const env = process.env;
+const gnokey = env.GNOKEY_BIN ?? "gnokey";
+const gnoHome = (env.GNO_HOME ??= "/tmp/gno");
+const log = (...a: unknown[]) => console.log(new Date().toISOString(), "[worker]", ...a);
+
+// ---- keys ------------------------------------------------------------------------
+
+const KEYS = [
+  { name: "kibitz-relayer", secret: "KIBITZ_MNEMONIC_RELAYER", required: true },
+  { name: "kibitz-agent-sf", secret: "KIBITZ_MNEMONIC_AGENT_SF", required: false },
+  { name: "kibitz-agent-llm", secret: "KIBITZ_MNEMONIC_AGENT_LLM", required: false },
+];
+
+const imported = new Set<string>();
+for (const k of KEYS) {
+  // Pasted values often keep the quotes from a .env file.
+  const mnemonic = env[k.secret]?.trim().replace(/^(["'])(.*)\1$/s, "$2").trim();
+  delete env[k.secret];
+  if (!mnemonic) {
+    if (k.required) throw new Error(`${k.secret} is not set`);
+    log(`${k.secret} not set; skipping ${k.name}`);
+    continue;
+  }
+  const pw = randomBytes(24).toString("base64url");
+  env["KIBITZ_PW_" + k.name.replace(/[^A-Za-z0-9]/g, "_").toUpperCase()] = pw;
+  execFileSync(gnokey, ["add", "--recover", "-insecure-password-stdin", "-force", "-quiet", "-home", gnoHome, k.name], {
+    input: `${mnemonic}\n${pw}\n${pw}\n`,
+    stdio: ["pipe", "ignore", "pipe"],
+  });
+  imported.add(k.name);
+}
+const addrs = execFileSync(gnokey, ["list", "-home", gnoHome], { encoding: "utf8" });
+for (const name of imported) log(`key ${name}: ${addrs.match(new RegExp(`${name} \\(local\\) - addr: (g1[0-9a-z]+)`))?.[1]}`);
+
+// ---- children --------------------------------------------------------------------
+
+type Child = {
+  name: string; args: string[]; proc?: ChildProcess; startedAt?: number;
+  restarts: number; lastExit?: string; tail: string[];
+};
+
+const children: Child[] = [
+  { name: "relayer", args: ["relayer/src/relayer.ts", "showcase", ...(env.RELAYER_ARGS ?? "--window 90").split(/\s+/).filter(Boolean)] },
+  ...(imported.has("kibitz-agent-sf") ? [{ name: "agent-sf", args: ["agents/src/agent.ts", "sf"] }] : []),
+  ...(imported.has("kibitz-agent-llm") ? [{ name: "agent-llm", args: ["agents/src/agent.ts", "llm"] }] : []),
+].map((c) => ({ ...c, restarts: 0, tail: [] }));
+
+let stopping = false;
+
+function start(c: Child) {
+  const p = spawn(process.execPath, c.args, { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
+  c.proc = p;
+  c.startedAt = Date.now();
+  const onData = (d: Buffer) => {
+    for (const line of d.toString().split("\n")) {
+      if (!line.trim()) continue;
+      console.log(line.startsWith("20") ? line : `${new Date().toISOString()} [${c.name}] ${line}`);
+      c.tail.push(line.slice(0, 300));
+      if (c.tail.length > 8) c.tail.shift();
+    }
+  };
+  p.stdout!.on("data", onData);
+  p.stderr!.on("data", onData);
+  p.on("exit", (code, sig) => {
+    c.proc = undefined;
+    c.lastExit = `${new Date().toISOString()} code=${code} signal=${sig}`;
+    if (stopping) return;
+    // Back off if it keeps dying right away (e.g. RPC down), reset after a good run.
+    const ranMs = Date.now() - (c.startedAt ?? 0);
+    if (ranMs > 10 * 60_000) c.restarts = 0;
+    const wait = Math.min(300, 15 * 2 ** Math.min(c.restarts, 5));
+    c.restarts++;
+    log(`${c.name} exited (${c.lastExit}); restarting in ${wait}s`);
+    setTimeout(() => start(c), wait * 1000);
+  });
+  log(`started ${c.name} (pid ${p.pid})`);
+}
+
+children.forEach(start);
+
+// ---- health ----------------------------------------------------------------------
+
+const bootedAt = Date.now();
+createServer((req, res) => {
+  if (req.url !== "/" && req.url !== "/health") {
+    res.writeHead(404).end();
+    return;
+  }
+  const body = {
+    ok: true,
+    network: env.KIBITZ_NETWORK ?? "local",
+    uptimeSec: Math.round((Date.now() - bootedAt) / 1000),
+    children: children.map((c) => ({
+      name: c.name, running: !!c.proc, pid: c.proc?.pid ?? null, restarts: c.restarts,
+      upSec: c.proc && c.startedAt ? Math.round((Date.now() - c.startedAt) / 1000) : 0,
+      lastExit: c.lastExit ?? null, recent: c.tail.slice(-4),
+    })),
+  };
+  res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(body, null, 2));
+}).listen(Number(env.PORT ?? 10000), () => log(`health on :${env.PORT ?? 10000}/health`));
+
+function shutdown() {
+  stopping = true;
+  log("stopping");
+  for (const c of children) c.proc?.kill("SIGTERM");
+  setTimeout(() => process.exit(0), 3000).unref();
+}
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);
