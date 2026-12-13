@@ -39,8 +39,6 @@ export const config = {
   keys: {
     deployer: env.KIBITZ_DEPLOYER_KEY ?? "kibitz-deployer",
     relayer: env.KIBITZ_RELAYER_KEY ?? "kibitz-relayer",
-    agentSf: env.KIBITZ_AGENT_SF_KEY ?? "kibitz-agent-sf",
-    agentLlm: env.KIBITZ_AGENT_LLM_KEY ?? "kibitz-agent-llm",
   },
   gasPricePer1000: 1, // ugnot per 1000 gas (onyx-1 minimum, also gnodev)
   maxDeposit: env.KIBITZ_MAX_DEPOSIT ?? "20000000ugnot", // storage deposit cap per tx

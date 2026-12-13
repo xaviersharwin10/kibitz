@@ -24,7 +24,7 @@ export type Activity = { players: number; total: number };
 
 export function activityOf(m: Market | null | undefined): Activity {
   if (!m || m.status !== "open") return { players: 0, total: 0 };
-  return { players: m.bettors.filter((b) => !b.agent).length, total: m.total };
+  return { players: m.bettors.length, total: m.total };
 }
 
 /**

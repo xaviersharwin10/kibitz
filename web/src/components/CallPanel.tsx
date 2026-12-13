@@ -56,8 +56,6 @@ type Props = {
   busy: boolean;
   myCall?: Call;
   myStake?: Bettor;
-  agents: Bettor[];
-  showAI: boolean;
   onConnect: () => void;
   onBet: () => void;
   onFreeCall: () => void;
@@ -66,10 +64,7 @@ type Props = {
 export function CallPanel(p: Props) {
   const m = p.market;
   const settled = m.status === "reported" || m.status === "resolved";
-  // Social proof counts people; the agents only join the count when AI insights are on.
-  const callers = p.showAI ? m.bettors.length : m.bettors.filter((b) => !b.agent).length;
-  const engineTop = p.showAI ? topPick(p.agents.find((a) => a.name === "Stockfish")) : -1;
-  const aiTop = p.showAI ? topPick(p.agents.find((a) => a.name === "Intuition")) : -1;
+  const callers = m.bettors.length;
   const crowdTop = m.total > 0 ? m.outcomes.reduce((b, o, i) => (o.pool > m.outcomes[b].pool ? i : b), 0) : -1;
   const myOutcomes = new Set<number>();
   p.myStake?.amounts.forEach((a, i) => a > 0 && myOutcomes.add(i));
@@ -140,8 +135,6 @@ export function CallPanel(p: Props) {
                 <div className="flex items-center gap-1.5">
                   <span className="text-xl leading-none" style={{ color }}>{pieceGlyph(o.san, m.whiteToMove)}</span>
                   <div className="ml-auto flex gap-1">
-                    {i === engineTop && <Tag color="#4cc9f0">Engine</Tag>}
-                    {i === aiTop && <Tag color="#c084fc">AI</Tag>}
                     {i === crowdTop && <Tag color="#ff7a59">Crowd</Tag>}
                   </div>
                 </div>
@@ -300,7 +293,3 @@ function Tag({ color, children }: { color: string; children: React.ReactNode }) 
   );
 }
 
-function topPick(b?: Bettor): number {
-  if (!b || b.total === 0) return -1;
-  return b.amounts.indexOf(Math.max(...b.amounts));
-}

@@ -1,5 +1,5 @@
-// Hosted runner: one container that runs the relayer's showcase loop and
-// both agents, restarts any of them that dies, and answers GET /health so a
+// Hosted runner: one container that runs the relayer's showcase loop,
+// restarts it if it dies, and answers GET /health so a
 // free web-service host (Render) sees traffic and an outside cron ping can
 // keep it awake.
 //
@@ -8,13 +8,10 @@
 // Secrets, each as an env var or as a secret file /etc/secrets/<NAME>
 // (Render's secret files), never in the image:
 //   KIBITZ_MNEMONIC_RELAYER    required
-//   KIBITZ_MNEMONIC_AGENT_SF   optional: without it the Stockfish agent is skipped
-//   KIBITZ_MNEMONIC_AGENT_LLM  optional: without it the Intuition agent is skipped
-//   GEMINI_API_KEY             optional: the Intuition agent falls back to a heuristic
 //   RELAYER_ARGS               default "--window 90"
 //   PORT                       set by the host
 //
-// The keys are imported into a fresh gnokey keybase on every boot under a
+// The key is imported into a fresh gnokey keybase on every boot under a
 // random password, and the mnemonics are removed from the environment the
 // children see. Nothing is written outside GNO_HOME and the app's log dirs.
 
@@ -44,13 +41,8 @@ function secret(name: string): string | undefined {
   return v?.trim().replace(/^(["'])(.*)\1$/s, "$2").trim() || undefined;
 }
 
-const gemini = secret("GEMINI_API_KEY");
-if (gemini) env.GEMINI_API_KEY = gemini;
-
 const KEYS = [
   { name: "kibitz-relayer", secret: "KIBITZ_MNEMONIC_RELAYER", required: true },
-  { name: "kibitz-agent-sf", secret: "KIBITZ_MNEMONIC_AGENT_SF", required: false },
-  { name: "kibitz-agent-llm", secret: "KIBITZ_MNEMONIC_AGENT_LLM", required: false },
 ];
 
 const imported = new Set<string>();
@@ -81,8 +73,6 @@ type Child = {
 
 const children: Child[] = [
   { name: "relayer", args: ["relayer/src/relayer.ts", "showcase", ...(env.RELAYER_ARGS ?? "--window 90").split(/\s+/).filter(Boolean)] },
-  ...(imported.has("kibitz-agent-sf") ? [{ name: "agent-sf", args: ["agents/src/agent.ts", "sf"] }] : []),
-  ...(imported.has("kibitz-agent-llm") ? [{ name: "agent-llm", args: ["agents/src/agent.ts", "llm"] }] : []),
 ].map((c) => ({ ...c, restarts: 0, tail: [] }));
 
 let stopping = false;

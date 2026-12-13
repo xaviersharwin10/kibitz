@@ -9,31 +9,28 @@ import (
 )
 
 var (
-	relay  = testutils.TestAddress("relay")
-	alice  = testutils.TestAddress("alice")
-	bob    = testutils.TestAddress("bob")
-	carol  = testutils.TestAddress("carol")
-	sfbot  = testutils.TestAddress("sfbot")
-	llmbot = testutils.TestAddress("llmbot")
-	eve    = testutils.TestAddress("eve")
+	relay = testutils.TestAddress("relay")
+	alice = testutils.TestAddress("alice")
+	bob   = testutils.TestAddress("bob")
+	carol = testutils.TestAddress("carol")
+	dave  = testutils.TestAddress("dave")
+	frank = testutils.TestAddress("frank")
+	eve   = testutils.TestAddress("eve")
 )
 
 const t0 = int64(1_800_000_000)
 
-// reset gives every test a fresh realm with a separate relayer and two agents.
+// reset gives every test a fresh realm with a separate relayer.
 func reset(t *testing.T) {
 	t.Helper()
 	games, markets, players, audit = avl.Tree{}, avl.Tree{}, avl.Tree{}, avl.Tree{}
 	lastGameID, lastMarketID, auditSeq = 0, 0, 0
 	totalDust, forfeitedBonds = 0, 0
-	humans, machines = Score{}, Score{}
 	paused = false
 	params = Params{BetWindowSec: 60, DisputeWindowSec: 600, MinBet: 100_000, MaxBet: 10_000_000,
 		DisputeBond: 1_000_000, DefaultStartPly: 16, FeeBps: 0}
 	relayer = admin
 	setRelayer(admin, relay, t0)
-	registerAgent(admin, sfbot, "Stockfish", t0)
-	registerAgent(admin, llmbot, "Intuition", t0)
 }
 
 func mustPanic(t *testing.T, want string, f func()) {
@@ -70,10 +67,10 @@ func TestHappyPath(t *testing.T) {
 	if len(m.outcomes()) != 4 || m.outcomes()[3].SAN != "Other" {
 		t.Fatalf("outcomes %+v", m.outcomes())
 	}
-	placeBet(alice, m.ID, 0, 3_000_000, "", t0+5)           // e4
-	placeBet(bob, m.ID, 1, 1_000_000, "", t0+6)             // d4
-	placeBet(sfbot, m.ID, 0, 1_000_000, "SF d18: e4", t0+7) // e4
-	placeBet(llmbot, m.ID, 2, 5_000_000, "gut: Nf3", t0+8)  // Nf3
+	placeBet(alice, m.ID, 0, 3_000_000, t0+5) // e4
+	placeBet(bob, m.ID, 1, 1_000_000, t0+6)   // d4
+	placeBet(dave, m.ID, 0, 1_000_000, t0+7)  // e4
+	placeBet(frank, m.ID, 2, 5_000_000, t0+8) // Nf3
 
 	reportMove(relay, g.ID, 1, "e2e4", "e4", t0+61)
 	if m.Status != StatusReported || m.Winner != 0 || g.Ply != 1 || g.LastSAN != "e4" {
@@ -82,14 +79,14 @@ func TestHappyPath(t *testing.T) {
 	mustPanic(t, "dispute window open", func() { resolveMarket(m.ID, t0+100) })
 	resolveMarket(m.ID, t0+61+600)
 
-	// pool 10 GNOT, e4 backed by 4 GNOT: alice 3/4, sfbot 1/4
+	// pool 10 GNOT, e4 backed by 4 GNOT: alice 3/4, dave 1/4
 	if a := m.stake(alice).Payout; a != 7_500_000 {
 		t.Fatalf("alice payout %d", a)
 	}
-	if s := m.stake(sfbot).Payout; s != 2_500_000 {
-		t.Fatalf("sfbot payout %d", s)
+	if s := m.stake(dave).Payout; s != 2_500_000 {
+		t.Fatalf("dave payout %d", s)
 	}
-	if m.stake(bob).Payout != 0 || m.stake(llmbot).Payout != 0 {
+	if m.stake(bob).Payout != 0 || m.stake(frank).Payout != 0 {
 		t.Fatal("losers must get 0")
 	}
 	if m.Dust != 0 || m.Distributed != 10_000_000 {
@@ -102,19 +99,12 @@ func TestHappyPath(t *testing.T) {
 	mustPanic(t, "nothing to claim", func() { claim(bob, m.ID) })
 	mustPanic(t, "no bet", func() { claim(eve, m.ID) })
 
-	// leaderboard: alice +4.5, bob -1, sfbot +1.5, llmbot -5
+	// leaderboard: alice +4.5, bob -1, dave +1.5, frank -5
 	if p := getPlayer(alice); p.PnL != 4_500_000 || p.Wins != 1 || p.Bets != 1 {
 		t.Fatalf("alice %+v", p)
 	}
-	if p := getPlayer(llmbot); p.PnL != -5_000_000 || !p.Agent {
-		t.Fatalf("llmbot %+v", p)
-	}
-	// humans put most on e4 (called it); machines put most on Nf3 (missed)
-	if humans.Markets != 1 || humans.Wins != 1 || humans.PnL != 3_500_000 {
-		t.Fatalf("humans %+v", humans)
-	}
-	if machines.Markets != 1 || machines.Wins != 0 || machines.PnL != -3_500_000 {
-		t.Fatalf("machines %+v", machines)
+	if p := getPlayer(frank); p.PnL != -5_000_000 || p.Wins != 0 {
+		t.Fatalf("frank %+v", p)
 	}
 }
 
@@ -122,8 +112,8 @@ func TestOtherWins(t *testing.T) {
 	reset(t)
 	g := newGame(t)
 	m := open1(t, g)
-	placeBet(alice, m.ID, 3, 1_000_000, "", t0+1) // Other
-	placeBet(bob, m.ID, 0, 1_000_000, "", t0+1)
+	placeBet(alice, m.ID, 3, 1_000_000, t0+1) // Other
+	placeBet(bob, m.ID, 0, 1_000_000, t0+1)
 	reportMove(relay, g.ID, 1, "c2c4", "c4", t0+60) // not a candidate
 	if m.Winner != 3 {
 		t.Fatalf("winner %d, want Other", m.Winner)
@@ -138,14 +128,14 @@ func TestNobodyOnWinnerRefunds(t *testing.T) {
 	reset(t)
 	g := newGame(t)
 	m := open1(t, g)
-	placeBet(alice, m.ID, 1, 2_000_000, "", t0+1)
-	placeBet(bob, m.ID, 2, 1_000_000, "", t0+1)
+	placeBet(alice, m.ID, 1, 2_000_000, t0+1)
+	placeBet(bob, m.ID, 2, 1_000_000, t0+1)
 	reportMove(relay, g.ID, 1, "e2e4", "e4", t0+60)
 	resolveMarket(m.ID, t0+660)
 	if !m.Refund || m.stake(alice).Payout != 2_000_000 || m.stake(bob).Payout != 1_000_000 {
 		t.Fatal("expected full refunds")
 	}
-	if getPlayer(alice).PnL != 0 || humans.Markets != 0 {
+	if getPlayer(alice).PnL != 0 || getPlayer(alice).Wins != 0 {
 		t.Fatal("refunds must not change P&L or the score")
 	}
 	if claim(bob, m.ID) != 1_000_000 {
@@ -157,7 +147,7 @@ func TestEarlyReportVoids(t *testing.T) {
 	reset(t)
 	g := newGame(t)
 	m := open1(t, g)
-	placeBet(alice, m.ID, 0, 1_000_000, "", t0+1)
+	placeBet(alice, m.ID, 0, 1_000_000, t0+1)
 	reportMove(relay, g.ID, 1, "e2e4", "e4", t0+30) // window still open
 	if m.Status != StatusVoided || !strings.Contains(m.VoidReason, "before betting closed") {
 		t.Fatalf("status %s reason %q", m.Status, m.VoidReason)
@@ -175,21 +165,23 @@ func TestBetRules(t *testing.T) {
 	reset(t)
 	g := newGame(t)
 	m := open1(t, g)
-	mustPanic(t, "between", func() { placeBet(alice, m.ID, 0, 99_999, "", t0+1) })
-	mustPanic(t, "between", func() { placeBet(alice, m.ID, 0, 10_000_001, "", t0+1) })
-	mustPanic(t, "outcome must be", func() { placeBet(alice, m.ID, 4, 1_000_000, "", t0+1) })
-	mustPanic(t, "outcome must be", func() { placeBet(alice, m.ID, -1, 1_000_000, "", t0+1) })
-	mustPanic(t, "betting closed", func() { placeBet(alice, m.ID, 0, 1_000_000, "", t0+60) })
-	mustPanic(t, "not found", func() { placeBet(alice, 999, 0, 1_000_000, "", t0+1) })
+	mustPanic(t, "between", func() { placeBet(alice, m.ID, 0, 99_999, t0+1) })
+	mustPanic(t, "between", func() { placeBet(alice, m.ID, 0, 10_000_001, t0+1) })
+	mustPanic(t, "outcome must be", func() { placeBet(alice, m.ID, 4, 1_000_000, t0+1) })
+	mustPanic(t, "outcome must be", func() { placeBet(alice, m.ID, -1, 1_000_000, t0+1) })
+	mustPanic(t, "betting closed", func() { placeBet(alice, m.ID, 0, 1_000_000, t0+60) })
+	mustPanic(t, "not found", func() { placeBet(alice, 999, 0, 1_000_000, t0+1) })
+	mustPanic(t, "relayer and admin cannot bet", func() { placeBet(relay, m.ID, 0, 1_000_000, t0+1) })
+	mustPanic(t, "relayer and admin cannot bet", func() { placeBet(admin, m.ID, 0, 1_000_000, t0+1) })
 	// several bets by one bettor accumulate
-	placeBet(alice, m.ID, 0, 1_000_000, "", t0+1)
-	placeBet(alice, m.ID, 1, 500_000, "<script>x</script>", t0+2)
+	placeBet(alice, m.ID, 0, 1_000_000, t0+1)
+	placeBet(alice, m.ID, 1, 500_000, t0+2)
 	st := m.stake(alice)
-	if st.Total != 1_500_000 || len(m.Stakes) != 1 || st.Note != "scriptx/script" {
-		t.Fatalf("stake %+v note %q", st, st.Note)
+	if st.Total != 1_500_000 || len(m.Stakes) != 1 {
+		t.Fatalf("stake %+v", st)
 	}
 	reportMove(relay, g.ID, 1, "e2e4", "e4", t0+60)
-	mustPanic(t, "market is reported", func() { placeBet(bob, m.ID, 0, 1_000_000, "", t0+61) })
+	mustPanic(t, "market is reported", func() { placeBet(bob, m.ID, 0, 1_000_000, t0+61) })
 }
 
 func TestRelayerOnly(t *testing.T) {
@@ -267,7 +259,7 @@ func TestEndGameVoidsOpenMarket(t *testing.T) {
 	reset(t)
 	g := newGame(t)
 	m := open1(t, g)
-	placeBet(alice, m.ID, 0, 1_000_000, "", t0+1)
+	placeBet(alice, m.ID, 0, 1_000_000, t0+1)
 	mustPanic(t, "result must be", func() { endGame(relay, g.ID, "2-0", t0+2) })
 	endGame(relay, g.ID, "1-0", t0+2)
 	if m.Status != StatusVoided || g.Status != GameFinished || g.OpenMarket != 0 {
@@ -280,8 +272,8 @@ func TestDisputeUpheld(t *testing.T) {
 	reset(t)
 	g := newGame(t)
 	m := open1(t, g)
-	placeBet(alice, m.ID, 0, 1_000_000, "", t0+1) // e4
-	placeBet(bob, m.ID, 1, 1_000_000, "", t0+1)   // d4
+	placeBet(alice, m.ID, 0, 1_000_000, t0+1) // e4
+	placeBet(bob, m.ID, 1, 1_000_000, t0+1)   // d4
 	reportMove(relay, g.ID, 1, "e2e4", "e4", t0+60)
 	mustPanic(t, "exactly", func() { openDispute(bob, m.ID, "d2d4", 5, t0+70) })
 	mustPanic(t, "that is the reported move", func() { openDispute(bob, m.ID, "e2e4", 1_000_000, t0+70) })
@@ -320,10 +312,10 @@ func TestDustConservation(t *testing.T) {
 	reset(t)
 	g := newGame(t)
 	m := open1(t, g)
-	placeBet(alice, m.ID, 0, 100_000, "", t0+1)
-	placeBet(bob, m.ID, 0, 100_000, "", t0+1)
-	placeBet(carol, m.ID, 0, 100_000, "", t0+1)
-	placeBet(eve, m.ID, 1, 100_001, "", t0+1)
+	placeBet(alice, m.ID, 0, 100_000, t0+1)
+	placeBet(bob, m.ID, 0, 100_000, t0+1)
+	placeBet(carol, m.ID, 0, 100_000, t0+1)
+	placeBet(eve, m.ID, 1, 100_001, t0+1)
 	reportMove(relay, g.ID, 1, "e2e4", "e4", t0+60)
 	resolveMarket(m.ID, t0+660)
 	// 400001 shared by three equal stakes: 133333 each, dust 2
@@ -340,10 +332,10 @@ func TestBettorCap(t *testing.T) {
 	g := newGame(t)
 	m := open1(t, g)
 	for i := 0; i < MaxBettorsPerMarket; i++ {
-		placeBet(testutils.TestAddress("b"+itoa(i)), m.ID, i%4, 100_000, "", t0+1)
+		placeBet(testutils.TestAddress("b"+itoa(i)), m.ID, i%4, 100_000, t0+1)
 	}
-	mustPanic(t, "market is full", func() { placeBet(alice, m.ID, 0, 100_000, "", t0+1) })
-	placeBet(testutils.TestAddress("b0"), m.ID, 1, 100_000, "", t0+1) // existing bettors may add
+	mustPanic(t, "market is full", func() { placeBet(alice, m.ID, 0, 100_000, t0+1) })
+	placeBet(testutils.TestAddress("b0"), m.ID, 1, 100_000, t0+1) // existing bettors may add
 	reportMove(relay, g.ID, 1, "e2e4", "e4", t0+60)
 	resolveMarket(m.ID, t0+660) // bounded settlement loop
 }
@@ -354,10 +346,10 @@ func TestAdminControls(t *testing.T) {
 	m := open1(t, g)
 	mustPanic(t, "admin only", func() { setPaused(relay, true, t0) })
 	setPaused(admin, true, t0)
-	mustPanic(t, "paused", func() { placeBet(alice, m.ID, 0, 1_000_000, "", t0+1) })
+	mustPanic(t, "paused", func() { placeBet(alice, m.ID, 0, 1_000_000, t0+1) })
 	mustPanic(t, "paused", func() { createGame(relay, "x", "live", "a", "b", 0, 0, t0) })
 	setPaused(admin, false, t0)
-	placeBet(alice, m.ID, 0, 1_000_000, "", t0+1)
+	placeBet(alice, m.ID, 0, 1_000_000, t0+1)
 
 	mustPanic(t, "admin only", func() { setParams(relay, params, t0) })
 	bad := params
@@ -370,7 +362,6 @@ func TestAdminControls(t *testing.T) {
 		t.Fatal("params not applied")
 	}
 
-	mustPanic(t, "admin only", func() { registerAgent(eve, eve, "fake", t0) })
 	mustPanic(t, "admin only", func() { adminVoidMarket(relay, m.ID, "x", t0) })
 	adminVoidMarket(admin, m.ID, "test", t0+2)
 	if m.Status != StatusVoided || g.OpenMarket != 0 || claim(alice, m.ID) != 1_000_000 {
@@ -381,7 +372,6 @@ func TestAdminControls(t *testing.T) {
 	if getPlayer(alice).Name != "Alice the great" {
 		t.Fatalf("name %q", getPlayer(alice).Name)
 	}
-	mustPanic(t, "agent names", func() { setName(sfbot, "evil") })
 	if !strings.Contains(renderAudit(), "SetPaused true") {
 		t.Fatal("privileged actions must be in the audit log")
 	}
@@ -391,8 +381,8 @@ func TestRenderAndJSON(t *testing.T) {
 	reset(t)
 	g := newGame(t)
 	m := open1(t, g)
-	placeBet(alice, m.ID, 0, 1_000_000, "", t0+1)
-	placeBet(sfbot, m.ID, 1, 2_000_000, "SF: d4 +0.3", t0+1)
+	placeBet(alice, m.ID, 0, 1_000_000, t0+1)
+	placeBet(dave, m.ID, 1, 2_000_000, t0+1)
 	for _, path := range []string{"", "game/1", "market/1", "leaderboard", "audit", "game/99", "nope/x"} {
 		out := Render(path)
 		if out == "" {
@@ -402,14 +392,14 @@ func TestRenderAndJSON(t *testing.T) {
 	if !strings.Contains(Render("game/1"), "data:image/svg+xml;base64,") {
 		t.Fatal("game page must include the SVG board")
 	}
-	if !strings.Contains(Render("market/1"), "SF: d4 +0.3") || !strings.Contains(Render("market/1"), "🤖 Stockfish") {
-		t.Fatal("market page must show agent notes and badges")
+	if !strings.Contains(Render("market/1"), short(dave.String())) {
+		t.Fatal("market page must list bettors")
 	}
 	if !strings.Contains(Render("nope"), "Not found") {
 		t.Fatal("unknown path")
 	}
 	js := MarketJSON(m.ID)
-	for _, want := range []string{`"id":1`, `"san":"Other"`, `"total":3000000`, `"note":"SF: d4 +0.3"`, `"agent":true`} {
+	for _, want := range []string{`"id":1`, `"san":"Other"`, `"total":3000000`, `"payout":0`} {
 		if !strings.Contains(js, want) {
 			t.Fatalf("MarketJSON missing %s: %s", want, js)
 		}
@@ -422,20 +412,19 @@ func TestRenderAndJSON(t *testing.T) {
 	}
 	reportMove(relay, g.ID, 1, "d2d4", "d4", t0+60)
 	resolveMarket(m.ID, t0+660)
-	if ClaimableJSON(sfbot.String()) != `[{"market":1,"amount":3000000}]` {
-		t.Fatalf("claimable: %s", ClaimableJSON(sfbot.String()))
+	if ClaimableJSON(dave.String()) != `[{"market":1,"amount":3000000}]` {
+		t.Fatalf("claimable: %s", ClaimableJSON(dave.String()))
 	}
-	if !strings.Contains(LeaderboardJSON(), `"machines":{"pnl":1000000`) {
+	if !strings.Contains(LeaderboardJSON(), `"pnl":1000000`) || strings.Contains(LeaderboardJSON(), "agent") {
 		t.Fatalf("leaderboard: %s", LeaderboardJSON())
 	}
-	// gnoweb is a people-only market: seed bots are never ranked or framed as rivals.
-	lb := Render("leaderboard")
-	if strings.Contains(lb, "Stockfish") || !strings.Contains(lb, short(alice.String())) {
-		t.Fatalf("leaderboard must list humans only:\n%s", lb)
-	}
-	for _, path := range []string{"", "leaderboard"} {
-		if out := Render(path); strings.Contains(out, "Machines") || strings.Contains(out, "against the machines") {
-			t.Fatalf("%q still frames the market as humans vs machines", path)
+	// A people-only market: no bots, no house, nothing framed as humans vs machines.
+	for _, path := range []string{"", "leaderboard", "market/1"} {
+		out := Render(path)
+		for _, bad := range []string{"Machines", "machines", "🤖", "agent"} {
+			if strings.Contains(out, bad) {
+				t.Fatalf("%q mentions %q", path, bad)
+			}
 		}
 	}
 }

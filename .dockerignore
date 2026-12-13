@@ -3,7 +3,7 @@
 .git
 web
 !web/src/lib/showcase.json
-agents/logs
+agents
 relayer/state
 **/*.secret
 **/*.mnemonic

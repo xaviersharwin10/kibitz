@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Read-only JSON views for off-chain clients (relayer, agents, web), called
+// Read-only JSON views for off-chain clients (relayer, web), called
 // with vm/qeval, e.g. GameJSON(1). They are not crossing functions, so they
 // cannot change state. All user text is cleaned on the way in, so
 // strconv.Quote yields valid JSON strings.
@@ -90,9 +90,9 @@ func marketJSON(m *Market) string {
 			amts[i] = i64(st.Amounts[i])
 		}
 		pl := getPlayerView(a)
-		bettors = append(bettors, obj().str("addr", a.String()).str("name", pl.Name).raw("agent", bstr(pl.Agent)).
+		bettors = append(bettors, obj().str("addr", a.String()).str("name", pl.Name).
 			raw("amounts", arr(amts)).num("total", st.Total).num("payout", st.Payout).
-			raw("claimed", bstr(st.Claimed)).str("note", st.Note).done())
+			raw("claimed", bstr(st.Claimed)).done())
 	}
 	o := obj().num("id", int64(m.ID)).num("gameId", int64(m.GameID)).num("ply", int64(m.Ply)).str("fen", m.FEN).
 		raw("whiteToMove", bstr(m.WhiteToMove)).raw("outcomes", arr(outs)).num("total", m.book().Total()).
@@ -147,19 +147,16 @@ func ResolvableJSON() string {
 	return arr(items)
 }
 
-// LeaderboardJSON returns every player and the Humans vs Machines score.
+// LeaderboardJSON returns every player's realized record.
 func LeaderboardJSON() string {
 	var items []string
 	players.Iterate("", "", func(_ string, v any) bool {
 		p := v.(*Player)
-		items = append(items, obj().str("addr", p.Addr.String()).str("name", p.Name).raw("agent", bstr(p.Agent)).
+		items = append(items, obj().str("addr", p.Addr.String()).str("name", p.Name).
 			num("pnl", p.PnL).num("staked", p.Staked).num("bets", int64(p.Bets)).num("wins", int64(p.Wins)).done())
 		return false
 	})
-	side := func(s Score) string {
-		return obj().num("pnl", s.PnL).num("staked", s.Staked).num("markets", int64(s.Markets)).num("wins", int64(s.Wins)).done()
-	}
-	return obj().raw("players", arr(items)).raw("humans", side(humans)).raw("machines", side(machines)).done()
+	return obj().raw("players", arr(items)).done()
 }
 
 // getPlayerView reads a player without creating one (queries must not write).

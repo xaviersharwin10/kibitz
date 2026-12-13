@@ -1,4 +1,4 @@
-# Render Blueprint: the relayer + agents as one free web service.
+# Render Blueprint: the relayer as one free web service.
 # Free services sleep after ~15 min without inbound HTTP, so point an
 # external cron (e.g. cron-job.org, every 5-10 min) at /health.
 # Secrets are entered in the Render dashboard when the Blueprint is created.
@@ -17,10 +17,4 @@ services:
       - key: RELAYER_ARGS
         value: --window 90
       - key: KIBITZ_MNEMONIC_RELAYER
-        sync: false
-      - key: KIBITZ_MNEMONIC_AGENT_SF
-        sync: false
-      - key: KIBITZ_MNEMONIC_AGENT_LLM
-        sync: false
-      - key: GEMINI_API_KEY
         sync: false

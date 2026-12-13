@@ -1,6 +1,6 @@
 // Kibitz relayer.
 //
-//   node src/relayer.ts setup                      # admin: set relayer, register agents
+//   node src/relayer.ts setup                      # admin: point the realm at the relayer key
 //   node src/relayer.ts replay <file.pgn> [opts]   # play a captured game onto the chain
 //   node src/relayer.ts live <lichessRoundId> [opts]
 //   node src/relayer.ts resolve                    # settle markets whose dispute window passed
@@ -71,17 +71,6 @@ async function setup() {
   if (p.admin !== deployer) throw new Error(`realm admin is ${p.admin}, but ${config.keys.deployer} is ${deployer}`);
   const relayerAddr = keyAddress(config.keys.relayer);
   if (p.relayer !== relayerAddr) await call(config.keys.deployer, "SetRelayer", [relayerAddr]);
-  const lb = await qjson<{ players: { addr: string; agent: boolean }[] }>("LeaderboardJSON()");
-  const agents: [string, string][] = [
-    [config.keys.agentSf, "Stockfish"],
-    [config.keys.agentLlm, "Intuition"],
-  ];
-  for (const [key, name] of agents) {
-    const addr = keyAddress(key);
-    if (!lb.players.some((pl) => pl.addr === addr && pl.agent)) {
-      await call(config.keys.deployer, "RegisterAgent", [addr, name]);
-    }
-  }
   if (process.env.KIBITZ_PARAMS) {
     // window,dispute,minBet,maxBet,bond,startPly,feeBps
     await call(config.keys.deployer, "SetParams", process.env.KIBITZ_PARAMS.split(",").map(Number));

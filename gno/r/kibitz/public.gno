@@ -49,12 +49,7 @@ func pay(cur realm, to address, amount int64) {
 
 // Bet stakes the attached ugnot on outcome (0..2 = candidate moves, 3 = Other).
 func Bet(cur realm, marketID, outcome int) {
-	placeBet(caller(cur), marketID, outcome, received(cur), "", now())
-}
-
-// BetWithNote is Bet with a short public note (agents explain their pick).
-func BetWithNote(cur realm, marketID, outcome int, note string) {
-	placeBet(caller(cur), marketID, outcome, received(cur), note, now())
+	placeBet(caller(cur), marketID, outcome, received(cur), now())
 }
 
 // Claim pays out your winnings (or refund) for a settled market.
@@ -135,11 +130,6 @@ func SetParams(cur realm, betWindowSec, disputeWindowSec, minBet, maxBet, disput
 func SetPaused(cur realm, v bool) {
 	noCoins(cur)
 	setPaused(caller(cur), v, now())
-}
-
-func RegisterAgent(cur realm, addr address, name string) {
-	noCoins(cur)
-	registerAgent(caller(cur), addr, name, now())
 }
 
 func VoidMarket(cur realm, marketID int, reason string) {

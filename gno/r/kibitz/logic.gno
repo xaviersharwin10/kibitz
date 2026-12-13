@@ -152,8 +152,12 @@ func openMarket(actor address, gameID, ply int, fen string, ucis, sans []string,
 	return m.ID
 }
 
-func placeBet(bettor address, marketID, outcome int, amount int64, note string, now int64) {
+func placeBet(bettor address, marketID, outcome int, amount int64, now int64) {
 	assertNotPaused()
+	// People only: the operator keys see each move before anyone else.
+	if bettor == relayer || bettor == admin {
+		panic("kibitz: the relayer and admin cannot bet")
+	}
 	m := getMarket(marketID)
 	if m.Status != StatusOpen {
 		panic("kibitz: market is " + m.Status)
@@ -181,9 +185,6 @@ func placeBet(bettor address, marketID, outcome int, amount int64, note string, 
 	m.Pools[outcome] += amount
 	s.Amounts[outcome] += amount
 	s.Total += amount
-	if n := clean(note, noteMaxLen); n != "" {
-		s.Note = n
-	}
 	getPlayer(bettor).Bets++
 	chain.Emit("BetPlaced", "market", strconv.Itoa(marketID), "outcome", strconv.Itoa(outcome),
 		"amount", strconv.FormatInt(amount, 10), "bettor", bettor.String())
@@ -283,7 +284,6 @@ func settle(m *Market, now int64) {
 		panic("kibitz: " + err.Error())
 	}
 	m.Refund = s.Refund
-	var hSide, mSide sideTally
 	for i := range m.Stakes {
 		st := &m.Stakes[i]
 		a := st.Bettor
@@ -305,55 +305,9 @@ func settle(m *Market, now int64) {
 		if !s.Refund && st.Amounts[m.Winner] > 0 {
 			pl.Wins++
 		}
-		side := &hSide
-		if pl.Agent {
-			side = &mSide
-		}
-		side.add(st, payout)
 	}
 	m.Dust = s.Distributable - m.Distributed
 	totalDust += m.Dust + s.Fee
-	if !s.Refund {
-		hSide.apply(&humans, m.Winner)
-		mSide.apply(&machines, m.Winner)
-	}
-}
-
-// sideTally sums one side's (humans or machines) stakes in a market.
-type sideTally struct {
-	any       bool
-	staked    int64
-	payout    int64
-	byOutcome [MaxCandidates + 1]int64
-}
-
-func (t *sideTally) add(st *Stake, payout int64) {
-	t.any = true
-	t.staked += st.Total
-	t.payout += payout
-	for i, a := range st.Amounts {
-		t.byOutcome[i] += a
-	}
-}
-
-// apply adds the tally to a side's score. The side "called" the outcome it
-// put the most money on; ties go to the lower index (first candidate).
-func (t *sideTally) apply(s *Score, winner int) {
-	if !t.any {
-		return
-	}
-	s.Markets++
-	s.Staked += t.staked
-	s.PnL += t.payout - t.staked
-	best := 0
-	for i := range t.byOutcome {
-		if t.byOutcome[i] > t.byOutcome[best] {
-			best = i
-		}
-	}
-	if best == winner {
-		s.Wins++
-	}
 }
 
 // voidMarket refunds every bettor in full. Leaderboard P&L is unchanged.
@@ -379,7 +333,7 @@ func adminVoidMarket(actor address, marketID int, reason string, now int64) {
 	if m.Dispute != nil && !m.Dispute.Decided {
 		panic("kibitz: decide the dispute first")
 	}
-	voidMarket(m, "admin: "+clean(reason, noteMaxLen), now)
+	voidMarket(m, "admin: "+clean(reason, reasonMaxLen), now)
 	if g := getGame(m.GameID); g.OpenMarket == m.ID {
 		g.OpenMarket = 0
 	}
@@ -513,29 +467,12 @@ func setPaused(actor address, v bool, now int64) {
 	logAudit(actor, now, "SetPaused "+strconv.FormatBool(v))
 }
 
-func registerAgent(actor, addr address, name string, now int64) {
-	assertAdmin(actor)
-	if !addr.IsValid() {
-		panic("kibitz: invalid address")
-	}
-	p := getPlayer(addr)
-	p.Agent = true
-	if n := clean(name, nameMaxLen); n != "" {
-		p.Name = n
-	}
-	logAudit(actor, now, "RegisterAgent "+addr.String()+" "+p.Name)
-}
-
 func setName(actor address, name string) {
 	n := clean(name, nameMaxLen)
 	if n == "" {
 		panic("kibitz: name must contain letters or digits")
 	}
-	p := getPlayer(actor)
-	if p.Agent {
-		panic("kibitz: agent names are set by the admin")
-	}
-	p.Name = n
+	getPlayer(actor).Name = n
 }
 
 // ---- helpers -------------------------------------------------------------

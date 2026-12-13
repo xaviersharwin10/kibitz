@@ -91,12 +91,10 @@ const GAS: Record<string, number> = {
   ReportMove: 80_000_000, // checkmate detection generates all replies
   EndGame: 40_000_000,
   Bet: 30_000_000,
-  BetWithNote: 30_000_000,
   Claim: 30_000_000,
   SetName: 20_000_000,
   SetRelayer: 20_000_000,
   SetParams: 20_000_000,
-  RegisterAgent: 20_000_000,
   SetPaused: 20_000_000,
   VoidMarket: 40_000_000,
   DecideDispute: 30_000_000,
@@ -157,8 +155,8 @@ async function callNow(
     const node = rpc();
     argv[remoteAt] = gnokeyRemote(node);
     let { code, out } = await run(config.gnokey, argv, keyPassword(keyName) + "\n");
-    // gnokey's keybase is a single-process LevelDB: when the relayer and
-    // agents sign at the same moment one of them fails to open it. That
+    // gnokey's keybase is a single-process LevelDB: when two gnokey
+    // processes sign at the same moment one of them fails to open it. That
     // happens before anything is signed or sent, so just try again.
     for (let i = 0; i < 40 && KEYBASE_LOCKED.test(out); i++) {
       await sleep(250 + Math.random() * 750);

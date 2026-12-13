@@ -9,7 +9,6 @@ Record at 1920×1080. Before you start:
   - the `:audit` page
   - the README architecture diagram
   - a terminal in `gno/`
-- Turn **AI insights** off at the start.
 
 Timings are targets. The voiceover is what you say; **On screen** is what the viewer sees.
 
@@ -56,16 +55,14 @@ If it was a win, also show the **You won! Claim** card and press **Claim**.
 ### 1:15–1:40 · Why it's built this way
 
 **On screen:**
-- The sidebar: the event card, the **Up next** card and the scoresheet.
-- Turn **AI insights** on: agent badges and commentary appear. Turn it off again.
+- The sidebar: the event card, the **Up next** card, the scoresheet and the leaderboard.
 
 **Voiceover:**
 > "There's no catalogue of games. With a handful of visitors, a thousand games
 > would be a thousand empty markets. So Kibitz runs a few famous games on one
 > board, like a TV channel: World Championship 2026, Anand against Carlsen in
 > Chennai, and Kasparov's Immortal. Everyone lands on the same move.
-> And so a quiet room still has a pool, a Stockfish agent and an LLM agent seed every
-> market. They're liquidity, and you can see their reasoning if you want."
+> And it's people only: no house, no bots. Every pool is other players' money."
 
 ### 1:40–2:15 · The chain does the work (technical)
 
@@ -107,7 +104,7 @@ If it was a win, also show the **You won! Claim** card and press **Claim**.
 
 - [ ] A market opens, then you drag a piece and bet with Adena
 - [ ] The reveal, ideally a win, then Claim
-- [ ] The Up next card and the AI insights switch
+- [ ] The Up next card and the leaderboard
 - [ ] gnoweb game page with the SVG board and Bet links
 - [ ] `gno test -v -run "Validation|EarlyReport" ./r/kibitz` in the terminal
 - [ ] The audit page

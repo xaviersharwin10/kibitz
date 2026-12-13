@@ -1,6 +1,6 @@
 // Stockfish (WASM build from the `stockfish` npm package, GPL-3.0) driven
 // over UCI in a child process. Used by the relayer to pick each market's
-// top-3 candidate moves, and by the Stockfish agent to price them.
+// top-3 candidate moves.
 
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createRequire } from "node:module";

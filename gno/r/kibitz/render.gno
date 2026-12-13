@@ -84,8 +84,8 @@ func renderHome() string {
 		"(nobody can bet after seeing the move on a faster feed).\n")
 	b.WriteString("5. After a " + strconv.FormatInt(params.DisputeWindowSec, 10) + "s dispute window anyone can resolve; " +
 		"winners split the whole pool pro rata (parimutuel, " + strconv.FormatInt(params.FeeBps/100, 10) + "% fee) and claim.\n\n")
-	b.WriteString("Two seed bots put small stakes on every market so there is always a pool to win from. " +
-		"They are liquidity, not players: they are marked 🤖 and kept off the leaderboard.\n\n")
+	b.WriteString("Only people bet: there is no house and there are no bots, and the relayer and admin keys " +
+		"are barred from betting because they see each move first. Every pool is other players' stakes.\n\n")
 	b.WriteString("Rounding dust kept in the realm: " + gnot(totalDust) + " · Forfeited dispute bonds: " + gnot(forfeitedBonds))
 	if paused {
 		b.WriteString(" · **PAUSED by admin**")
@@ -218,7 +218,7 @@ func renderMarket(m *Market) string {
 		b.WriteString("No bets.\n")
 		return b.String()
 	}
-	b.WriteString("| Bettor | Stakes | Payout | Note |\n| --- | --- | --- | --- |\n")
+	b.WriteString("| Bettor | Stakes | Payout |\n| --- | --- | --- |\n")
 	for i := range m.Stakes {
 		st := &m.Stakes[i]
 		a := st.Bettor
@@ -235,7 +235,7 @@ func renderMarket(m *Market) string {
 				payout += " (claimed)"
 			}
 		}
-		b.WriteString("| " + who(a) + " | " + strings.Join(picks, ", ") + " | " + payout + " | " + st.Note + " |\n")
+		b.WriteString("| " + who(a) + " | " + strings.Join(picks, ", ") + " | " + payout + " |\n")
 	}
 	return b.String()
 }
@@ -244,12 +244,9 @@ func renderLeaderboard() string {
 	var b strings.Builder
 	b.WriteString("# Leaderboard\n\n")
 	b.WriteString(nav())
-	// Seed bots are market liquidity, not competitors: rank people only.
 	var ps []*Player
 	players.Iterate("", "", func(_ string, v any) bool {
-		if p := v.(*Player); !p.Agent {
-			ps = append(ps, p)
-		}
+		ps = append(ps, v.(*Player))
 		return false
 	})
 	// insertion sort by P&L (descending); player counts are small
@@ -369,9 +366,6 @@ func who(a address) string {
 	name := short(a.String())
 	if p.Name != "" {
 		name = p.Name + " " + name
-	}
-	if p.Agent {
-		name = "🤖 " + name
 	}
 	return name
 }

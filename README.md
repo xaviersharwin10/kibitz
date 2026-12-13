@@ -3,9 +3,8 @@
 **Per-move chess prediction markets on Gno.land.** While a grandmaster is
 thinking, you bet testnet GNOT on what their next move will be. Everyone who
 called the right move splits the pool. The realm checks on-chain that every
-reported move is legal before it settles a market, and two AI agents seed
-every market so there is always something to win, even when you are the only
-one watching.
+reported move is legal before it settles a market. Only people bet: there is
+no house and there are no bots, so every pool is other players' money.
 
 ![Kibitz: a market opens, the move lands, the pool pays out](docs/img/kibitz.gif)
 
@@ -36,10 +35,10 @@ Lichess broadcast (live PGN)          data/captures/*.pgn (replay)
         └───────────────┬────────────────────────────┘
                         │ txs
                         v
- ┌──────────── gno.land/r/<addr>/kibitz (realm) ─────────────┐      agents/ (Node/TS)
- │ games, markets, bets, disputes, payouts, leaderboard,      │ <── Stockfish agent (stockfish wasm)
- │ audit log, Render() → gnoweb pages with SVG board + odds   │ <── Intuition agent (Gemini)
- │ imports:                                                   │     both place seed bets with notes
+ ┌──────────── gno.land/r/<addr>/kibitz (realm) ─────────────┐
+ │ games, markets, bets, disputes, payouts, leaderboard,      │
+ │ audit log, Render() → gnoweb pages with SVG board + odds   │
+ │ imports:                                                   │
  │   p/<addr>/kibitz/chess  FIDE-rules move validation, FEN   │
  │   p/<addr>/kibitz/pool   parimutuel math (generic)         │
  │   p/<addr>/kibitz/svg    FEN → SVG board, odds bars        │
@@ -52,7 +51,7 @@ Lichess broadcast (live PGN)          data/captures/*.pgn (replay)
 ### One market per ply
 
 1. **Open.** When it is a player's turn (from ply 16 on, so instant opening moves are skipped), the relayer asks Stockfish for its top 3 moves and calls `OpenMarket(game, ply, fen, candidates)`. The realm checks that the FEN matches **its own** stored position for the game and that every candidate is **legal** in it. The outcomes are those 3 moves plus **Other**.
-2. **Bet.** For a fixed window (default 60 s) anyone can call `Bet(market, outcome)` with GNOT attached. The agents bet in the same window and attach a short note ("SF d17: c4 +0.29").
+2. **Bet.** For a fixed window (default 60 s) any player can call `Bet(market, outcome)` with GNOT attached, straight from their wallet. The relayer and admin keys are refused, because they see each move first.
 3. **Report.** When the real move arrives, the relayer calls `ReportMove(game, ply, uci)`. The realm **plays the move with its own chess engine**, refuses it if it is illegal, and updates the position. A report also tells the realm which outcome won.
 4. **Dispute window.** Anyone can dispute a report by posting a bond. The admin decides disputes (see Trust model).
 5. **Resolve and claim.** After the window anyone can call `Resolve`. Winners pull their payout with `Claim`. The realm never loops over sends.
@@ -66,18 +65,14 @@ pool, which is unit-tested and shown on market pages. Fee is 0%. If nobody
 backed the winning move, everyone is refunded. `p/kibitz/pool` knows nothing
 about chess and can be reused by any realm that runs pooled markets.
 
-### The AI agents: liquidity, not opponents
+### People only
 
-A parimutuel market needs money on more than one move, and a quiet room
-has little. Two agents bet a small amount on every market: a **Stockfish**
-agent (probabilities from a softmax over its centipawn scores) and an
-**Intuition** agent (Gemini, given the position, recent moves and the
-players). So the first visitor already has a pool to win from.
-
-They are ordinary bettors that the admin flagged as agents for display.
-The web app keeps them in the background by default; the **AI insights**
-switch shows their picks, their reasoning notes and a humans-vs-AI score,
-which the realm tracks per side.
+Every stake comes from a player. Stockfish only chooses which three moves
+get their own outcome; it never bets. The realm has no agent role, the
+relayer and admin keys cannot bet, and bets must come directly from a
+wallet, not through another realm. If you are the only one who called the
+move, you get your stake back plus everything the others put on the wrong
+moves; if nobody else bet, you get your stake back.
 
 ## Trust model (honest version)
 
@@ -87,6 +82,7 @@ which the realm tracks per side.
 | Which legal move was played | **Trusted relayer, plus a dispute window.** The relayer could report a legal move that was not played. Anyone can dispute with a bond during the window (default 10 min, 3 min on our onyx deployment for faster replays); in this MVP the **admin** decides disputes. |
 | Front-running | If a move is reported **before** the betting window closes, the market is **voided and refunded**: someone might have seen the move on a faster feed. Opening moves (before the start ply) get no market. |
 | Funds | Pull-based claims; checks-effects-interactions on every payout; the bettor count per market is capped (100) so settlement is bounded. |
+| Who bets | Players only. The relayer and admin keys are refused by the realm, and bets must come directly from a wallet. |
 | Admin powers | Set relayer, params, pause, void a market (refund), decide disputes. Each one is written to a public audit log (`:audit`). |
 
 Roadmap to remove the trusted reporter: a quorum of independent reporters
@@ -161,18 +157,13 @@ gnodev local -C gno -paths gno.land/r/<your-g1-address>/kibitz \
   -deploy-key <your-g1-address> -add-account <relayer-address>=1000000000000ugnot ...
 #    gnoweb at http://127.0.0.1:8888
 
-# 3. Relayer: point the realm at the relayer key, register agents, replay a game
+# 3. Relayer: point the realm at the relayer key, replay a game
 cd relayer && npm install
 KIBITZ_NETWORK=local node src/relayer.ts setup
 KIBITZ_NETWORK=local node src/relayer.ts replay ../data/captures/wcc2026-game-12-vRbnvNEi.pgn \
   --start-ply 30 --window 60 --min 75 --max 120
 
-# 4. Agents (in two more terminals)
-cd agents && npm install
-KIBITZ_NETWORK=local node src/agent.ts sf
-KIBITZ_NETWORK=local GEMINI_API_KEY=... node src/agent.ts llm
-
-# 5. Web
+# 4. Web
 cd web && npm install
 NEXT_PUBLIC_KIBITZ_RPC=http://127.0.0.1:26657 NEXT_PUBLIC_KIBITZ_CHAIN_ID=dev npm run dev
 ```
@@ -199,10 +190,10 @@ its game on chain (by label, or `--game-id`), reads the ply and open market
 from the realm and continues; it needs no local state. The realm refuses a
 ply twice, so a move can never be reported twice.
 
-**Hosting.** The web app is on Vercel. The relayer and both agents run in one
-Docker container ([`Dockerfile`](Dockerfile), [`deploy/worker.ts`](deploy/worker.ts))
-on a free Render web service: the worker imports the three keys from secret
-files into a fresh keybase on every boot, restarts any process that dies and
+**Hosting.** The web app is on Vercel. The relayer runs in a Docker
+container ([`Dockerfile`](Dockerfile), [`deploy/worker.ts`](deploy/worker.ts))
+on a free Render web service: the worker imports the relayer key from a secret
+file into a fresh keybase on every boot, restarts the relayer if it dies and
 serves `/health`, which an outside cron pings so the free instance never
 sleeps. Both the relayer and the web app use Onbloc's onyx-1 RPC first and fail
 over to the official, Apollo Validator and Cumulo nodes, because single public
@@ -216,12 +207,11 @@ gno/p/kibitz/pool    parimutuel math, 13 tests
 gno/p/kibitz/svg     FEN → SVG board, odds bars, 6 tests
 gno/r/kibitz         realm: state, logic, public API, JSON views, Render; 17 unit tests + filetests
 relayer/             PGN parsing, replay/live sources, Stockfish candidates, showcase playlist, tx sender
-agents/              Stockfish agent and Intuition (LLM) agent
 web/                 Next.js app (Adena, react-chessboard): board, market, scoresheet, featured-game routing
 scripts/capture.ts   Lichess broadcast capture
 data/captures/       WCC 2026 games 1–13 (PGN + timestamped stream)
 data/classics/       Anand–Carlsen 2013 G9, Kasparov–Topalov 1999 (featured replays)
-deploy/worker.ts     hosted runner: relayer + agents in one container, /health
+deploy/worker.ts     hosted runner: relayer in one container, /health
 docs/VERIFY.md       verification notes: Gno v1.8 idioms, onyx facts, Lichess API
 ```
 

@@ -39,7 +39,7 @@ Kibitz turns each move of a grandmaster chess game into a tiny parimutuel market
   - Anand–Carlsen, Chennai 2013
   - Kasparov's Immortal, 1999
 - Every visitor lands on the same move, and the app shows how many players are in and what's up next.
-- A Stockfish agent and an LLM "Intuition" agent seed every market, so even the first visitor has a pool to win.
+- People only: there is no house and there are no bots. The relayer and admin keys are barred from betting by the realm, so every pool is other players' money.
 
 **The Gno component.**
 - `r/…/kibitz` is the realm. It holds games, markets, bets, disputes, pull-based claims, the leaderboard, a public audit log of every privileged action, and `Render()` pages with an SVG board, odds bars and Bet links.
@@ -60,7 +60,7 @@ Kibitz turns each move of a grandmaster chess game into a tiny parimutuel market
 
 ## Tech stack
 
-Gno (realm and 3 packages) on Gno.land testnet onyx-1 · gnoweb · Node/TypeScript relayer (Lichess broadcast API, chess.js, Stockfish 17 WASM) · Gemini for the Intuition agent · Next.js, Tailwind, react-chessboard, Adena wallet.
+Gno (realm and 3 packages) on Gno.land testnet onyx-1 · gnoweb · Node/TypeScript relayer (Lichess broadcast API, chess.js, Stockfish 17 WASM) · Next.js, Tailwind, react-chessboard, Adena wallet.
 
 ## Credits
 

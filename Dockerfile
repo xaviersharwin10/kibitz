@@ -1,4 +1,4 @@
-# Relayer + agents in one container (see deploy/worker.ts).
+# The relayer in one container (see deploy/worker.ts).
 # Build from the repo root:  docker build -t kibitz-worker .
 
 # gnokey signs every transaction; build it from the gno release onyx-1 runs.
@@ -17,16 +17,13 @@ COPY relayer/package.json relayer/package-lock.json relayer/
 # The engine uses only the lite single-threaded WASM build; drop the other ~170 MB.
 RUN cd relayer && npm ci --omit=dev \
  && find node_modules/stockfish/src -type f -name 'stockfish-*' ! -name '*-lite-single-*' -delete
-COPY agents/package.json agents/package-lock.json agents/
-RUN cd agents && npm ci --omit=dev
 COPY relayer/src relayer/src
-COPY agents/src agents/src
 COPY web/src/lib/showcase.json web/src/lib/showcase.json
 COPY data/captures/*.pgn data/captures/
 COPY data/classics data/classics
 COPY deploy/worker.ts deploy/worker.ts
-# Runtime writes (agent logs, relayer state) stay inside the app dir.
-RUN mkdir -p agents/logs relayer/state && chown node:node agents/logs relayer/state
+# Runtime writes (relayer state) stay inside the app dir.
+RUN mkdir -p relayer/state && chown node:node relayer/state
 USER node
 ENV KIBITZ_NETWORK=onyx GNOKEY_BIN=/usr/local/bin/gnokey GNO_HOME=/tmp/gno NODE_ENV=production
 EXPOSE 10000

@@ -19,8 +19,8 @@ export type Game = {
 
 export type Outcome = { san: string; uci: string; pool: number; shareBps: number };
 export type Bettor = {
-  addr: string; name: string; agent: boolean; amounts: number[];
-  total: number; payout: number; claimed: boolean; note: string;
+  addr: string; name: string; amounts: number[];
+  total: number; payout: number; claimed: boolean;
 };
 export type Market = {
   id: number; gameId: number; ply: number; fen: string; whiteToMove: boolean;
@@ -31,10 +31,8 @@ export type Market = {
   paid: number; dust: number; voidReason: string; bettors: Bettor[]; now: number;
 };
 
-export type Side = { pnl: number; staked: number; markets: number; wins: number };
 export type Leaderboard = {
-  players: { addr: string; name: string; agent: boolean; pnl: number; staked: number; bets: number; wins: number }[];
-  humans: Side; machines: Side;
+  players: { addr: string; name: string; pnl: number; staked: number; bets: number; wins: number }[];
 };
 export type Claimable = { market: number; amount: number };
 

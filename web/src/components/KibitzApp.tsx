@@ -5,15 +5,14 @@ import { api, gnot, shortAddr, type Claimable, type Game, type Leaderboard, type
 import { callRealm, connect, hasAdena } from "@/lib/adena";
 import { callStats, useCalls } from "@/lib/calls";
 import { config, realmWebPath } from "@/lib/config";
-import { useBoardTheme, useShowAI } from "@/lib/prefs";
+import { useBoardTheme } from "@/lib/prefs";
 import { cleanLabel, material, moveNumber, plyMove, surname } from "@/lib/moves";
 import { Board } from "./Board";
 import { CallPanel } from "./CallPanel";
 import { activityOf, busiestGame, etaText, pickerGames, secondsToNext, upNext, type Activity } from "@/lib/showcase";
 import { CrowdBar, EventCard, Scoresheet, ThemePicker, UpNext } from "./Broadcast";
-import { Commentary } from "./Feed";
 import { Intro } from "./Intro";
-import { LeaderTable, VersusBar } from "./Rivalry";
+import { LeaderTable } from "./LeaderTable";
 import { Confetti, PlayerPlate, RevealOverlay } from "./Stage";
 
 const POLL_MS = 3000;
@@ -65,7 +64,6 @@ export default function KibitzApp() {
   const [rpcError, setRpcError] = useState<string | null>(null);
   const [introOpen, setIntroOpen] = useState(false);
   const { calls, makeCall, settle } = useCalls();
-  const [showAI, setShowAI] = useShowAI();
   const [theme, setTheme] = useBoardTheme();
   const now = useChainClock(market?.now ?? game?.now);
 
@@ -279,7 +277,6 @@ export default function KibitzApp() {
   const windowSec = market ? market.closeAt - market.openedAt : 60;
   const showFen = market && market.status === "open" ? market.fen : game?.fen;
   const myStake = useMemo(() => market?.bettors.find((b) => b.addr === addr), [market, addr]);
-  const agents = useMemo(() => market?.bettors.filter((b) => b.agent) ?? [], [market]);
   const stats = callStats(calls);
 
   // Payout multiplier if the user adds `amount` to outcome i.
@@ -320,7 +317,6 @@ export default function KibitzApp() {
         addr={addr} balance={balance} walletFound={walletFound} onConnect={onConnect}
         streak={stats.streak} made={stats.made} wins={stats.wins}
         live={game?.status === "live"} mode={game?.mode} onHelp={() => setIntroOpen(true)}
-        showAI={showAI} setShowAI={setShowAI}
       />
 
       {toast && (
@@ -446,7 +442,7 @@ export default function KibitzApp() {
                   pick={pick} setPick={setPick} setHovered={setHovered}
                   amount={amount} setAmount={setAmount} multiplier={multiplier}
                   addr={addr} walletFound={walletFound} busy={busy}
-                  myCall={calls[market.id]} myStake={myStake} agents={agents} showAI={showAI}
+                  myCall={calls[market.id]} myStake={myStake}
                   onConnect={onConnect} onBet={onBet} onFreeCall={onFreeCall}
                 />
                 </div>
@@ -459,13 +455,10 @@ export default function KibitzApp() {
                 </div>
               )}
 
-              {market && showAI && <Commentary market={market} agents={agents} />}
-              {board && <LeaderTable lb={board} me={addr} showAI={showAI} />}
+              {board && <LeaderTable lb={board} me={addr} />}
             </aside>
           </div>
         )}
-
-        {board && showAI && <VersusBar lb={board} mine={stats} />}
 
         <footer className="space-y-1 pt-4 text-center text-xs text-white/35">
           <p>
@@ -509,10 +502,9 @@ function splitResult(r: string): [string | undefined, string | undefined] {
   return [undefined, undefined];
 }
 
-function Header({ addr, balance, walletFound, onConnect, streak, made, wins, live, mode, onHelp, showAI, setShowAI }: {
+function Header({ addr, balance, walletFound, onConnect, streak, made, wins, live, mode, onHelp }: {
   addr: string | null; balance: number | null; walletFound: boolean; onConnect: () => void;
   streak: number; made: number; wins: number; live: boolean; mode?: string; onHelp: () => void;
-  showAI: boolean; setShowAI: (on: boolean) => void;
 }) {
   return (
     <header className="sticky top-0 z-40 border-b border-white/5 bg-ink-950/75 backdrop-blur-xl">
@@ -536,7 +528,6 @@ function Header({ addr, balance, walletFound, onConnect, streak, made, wins, liv
               {streak > 0 && <span className="text-gold">🔥 {streak}</span>}
             </span>
           )}
-          <AIToggle on={showAI} set={setShowAI} />
           <button onClick={onHelp} className="hidden rounded-full px-3 py-1.5 text-xs font-semibold text-white/60 hover:bg-white/5 hover:text-white sm:block">How to play</button>
           {addr ? (
             <span className="flex items-center gap-2 rounded-full bg-white/5 py-1 pl-1 pr-3 text-xs ring-1 ring-white/10">
@@ -585,22 +576,5 @@ function GameTabs({ games, gameId, onPick, vertical, activity }: {
         );
       })}
     </div>
-  );
-}
-
-/** Switch for the agents' side of the market: badges, commentary, bots on the leaderboard. */
-function AIToggle({ on, set }: { on: boolean; set: (on: boolean) => void }) {
-  return (
-    <button
-      role="switch" aria-checked={on} onClick={() => set(!on)}
-      title={on ? "Hide what the AI traders think" : "Show what the AI traders think"}
-      className="flex items-center gap-2 rounded-full px-2.5 py-1.5 text-xs font-semibold text-white/60 hover:bg-white/5 hover:text-white"
-    >
-      <span className="hidden sm:inline">AI insights</span>
-      <span className="sm:hidden">AI</span>
-      <span className={`relative h-4 w-7 rounded-full transition-colors ${on ? "bg-gold" : "bg-white/15"}`}>
-        <span className={`absolute top-0.5 h-3 w-3 rounded-full bg-white shadow transition-all ${on ? "left-3.5" : "left-0.5"}`} />
-      </span>
-    </button>
   );
 }

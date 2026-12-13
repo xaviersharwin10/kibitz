@@ -29,7 +29,7 @@ const (
 	// MaxBettorsPerMarket bounds the settlement loop in Resolve (no
 	// unbounded loops over user-controlled sets in one transaction).
 	MaxBettorsPerMarket = 100
-	noteMaxLen          = 140
+	reasonMaxLen        = 140
 	nameMaxLen          = 24
 	labelMaxLen         = 80
 	auditKeep           = 500 // newest audit entries kept on chain
@@ -93,7 +93,6 @@ type Stake struct {
 	Total   int64
 	Payout  int64 // set at resolution (or void)
 	Claimed bool
-	Note    string
 }
 
 type DisputeInfo struct {
@@ -106,11 +105,11 @@ type DisputeInfo struct {
 }
 
 type Market struct {
-	ID           int
-	GameID       int
-	Ply          int // the ply being predicted (1-based)
-	FEN          string
-	WhiteToMove  bool
+	ID          int
+	GameID      int
+	Ply         int // the ply being predicted (1-based)
+	FEN         string
+	WhiteToMove bool
 	// Outcomes and pools are fixed arrays stored inline in the market:
 	// every separately stored object costs storage deposit on chain.
 	Outs         [MaxCandidates + 1]Outcome
@@ -128,9 +127,9 @@ type Market struct {
 	DisputeUntil int64
 	Dispute      *DisputeInfo
 	Stakes       []Stake // insertion order, len <= MaxBettorsPerMarket
-	Refund       bool      // settled as a full refund (nobody on winner, or voided)
-	Distributed  int64     // sum of payouts assigned
-	Paid         int64     // sum of payouts claimed
+	Refund       bool    // settled as a full refund (nobody on winner, or voided)
+	Distributed  int64   // sum of payouts assigned
+	Paid         int64   // sum of payouts claimed
 	Dust         int64
 	VoidReason   string
 	ResolvedAt   int64
@@ -139,19 +138,10 @@ type Market struct {
 type Player struct {
 	Addr   address
 	Name   string
-	Agent  bool
 	Staked int64 // total staked in settled markets
 	PnL    int64 // realized: payouts - stakes, over settled markets
 	Bets   int
 	Wins   int // settled markets where they backed the winner
-}
-
-// Score aggregates Humans vs Machines.
-type Score struct {
-	PnL     int64
-	Staked  int64
-	Markets int // settled markets with at least one bet from this side
-	Wins    int // of those, markets where the side's largest stake was on the winner
 }
 
 var (
@@ -179,8 +169,6 @@ var (
 
 	totalDust      int64 // rounding remainders, kept in the realm, shown in Render
 	forfeitedBonds int64 // bonds of rejected disputes, kept in the realm
-	humans         Score
-	machines       Score
 )
 
 // defaultAdmin is the Kibitz deployer key on onyx-1. It is only used if the
