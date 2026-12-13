@@ -151,13 +151,16 @@ export default function KibitzApp() {
   useEffect(() => {
     let stop = false;
     const run = async () => {
+      let ok = true;
       try {
         await loadGames();
         setRpcError(null);
       } catch (e) {
+        ok = false;
         setRpcError(String((e as Error).message));
       }
-      if (!stop) setTimeout(run, 15000);
+      // After a failed read, try again soon: the node's hiccups are often brief.
+      if (!stop) setTimeout(run, ok ? 15000 : 4000);
     };
     run();
     return () => { stop = true; };
@@ -355,8 +358,15 @@ export default function KibitzApp() {
           <div className="glass flex flex-col items-center justify-center rounded-2xl py-28 text-center">
             <div className="font-display text-6xl text-white/20">♞</div>
             <p className="mt-3 text-white/50">
-              {games.length === 0 && params ? "No games yet. One starts when a broadcast or replay begins." : "Setting up the board…"}
+              {rpcError && !params
+                ? "Can't reach the Gno testnet (onyx-1) right now. Retrying every few seconds…"
+                : games.length === 0 && params ? "No games yet. One starts when a broadcast or replay begins." : "Setting up the board…"}
             </p>
+            {rpcError && !params && (
+              <p className="mt-1 max-w-md text-xs text-white/35">
+                The public testnet node is having a moment. The game carries on on chain; the board appears as soon as the node answers.
+              </p>
+            )}
           </div>
         ) : (
           <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_400px] xl:grid-cols-[270px_minmax(0,1fr)_400px] 2xl:grid-cols-[320px_minmax(0,1fr)_440px]">
