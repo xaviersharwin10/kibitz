@@ -1,6 +1,6 @@
 # Kibitz: submission text (DoraHacks, Gnome Tavern)
 
-Copy each section into the matching DoraHacks field. Fill in the `TODO` links once the web app is deployed and the video is uploaded.
+Copy each section into the matching DoraHacks field. Fill in the `TODO` link once the video is uploaded.
 
 ---
 
@@ -18,7 +18,7 @@ Kibitz turns each move of a grandmaster chess game into a tiny parimutuel market
 
 ## Links
 
-- Web app: TODO (Vercel URL)
+- Web app: https://kibitz-tau.vercel.app
 - Play in gnoweb, no frontend needed: https://onyx.testnets.gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz
 - Code: https://github.com/xaviersharwin10/kibitz
 - Demo video: TODO

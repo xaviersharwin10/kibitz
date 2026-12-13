@@ -8,6 +8,9 @@ RUN git clone --depth 1 --branch ${GNO_REF} https://github.com/gnolang/gno.git /
  && cd /gno && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/gnokey ./gno.land/cmd/gnokey
 
 FROM node:22-bookworm-slim
+# gnokey (Go) verifies the RPC's TLS certificate against the system CA store;
+# Node bundles its own, so without this only the transactions would fail.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=gnokey /out/gnokey /usr/local/bin/gnokey
 COPY relayer/package.json relayer/package-lock.json relayer/

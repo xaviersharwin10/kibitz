@@ -9,7 +9,7 @@ one watching.
 
 ![Kibitz: a market opens, the move lands, the pool pays out](docs/img/kibitz.gif)
 
-- **Play (web):** run `web/` locally or open the hosted app (link in the submission)
+- **Play (web):** <https://kibitz-tau.vercel.app>
 - **Play (gnoweb, no frontend needed):** <https://onyx.testnets.gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz>
 - **Network:** Gno.land testnet `onyx-1`. Testnet GNOT only.
 
@@ -194,10 +194,17 @@ every playlist PGN replays legally and matches the playlist.
 broadcast's raw stream with timestamps to `data/captures/`. Any of the 13
 captured WCC 2026 games can be replayed with `replay <file.pgn>`.
 
-**Crash safety.** All progress lives on chain. On restart (with `--game-id`)
-the relayer reads the game's ply and open market from the realm and
-continues. The realm refuses a ply twice, so a move can never be reported
-twice.
+**Crash safety.** All progress lives on chain. On restart the relayer finds
+its game on chain (by label, or `--game-id`), reads the ply and open market
+from the realm and continues; it needs no local state. The realm refuses a
+ply twice, so a move can never be reported twice.
+
+**Hosting.** The web app is on Vercel. The relayer and both agents run in one
+Docker container ([`Dockerfile`](Dockerfile), [`deploy/worker.ts`](deploy/worker.ts))
+on a free Render web service: the worker imports the three keys from secret
+files into a fresh keybase on every boot, restarts any process that dies and
+serves `/health`, which an outside cron pings so the free instance never
+sleeps. `docker build -t kibitz-worker .` builds the same image locally.
 
 ## Repository
 
@@ -212,6 +219,7 @@ web/                 Next.js app (Adena, react-chessboard): board, market, score
 scripts/capture.ts   Lichess broadcast capture
 data/captures/       WCC 2026 games 1–13 (PGN + timestamped stream)
 data/classics/       Anand–Carlsen 2013 G9, Kasparov–Topalov 1999 (featured replays)
+deploy/worker.ts     hosted runner: relayer + agents in one container, /health
 docs/VERIFY.md       verification notes: Gno v1.8 idioms, onyx facts, Lichess API
 ```
 
