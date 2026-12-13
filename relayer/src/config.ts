@@ -8,9 +8,19 @@ import { join } from "node:path";
 
 const env = process.env;
 
+// Onyx's official RPC has outages (502s, timeouts) while the chain itself is
+// fine, so the relayer fails over to independent community nodes. Listed in
+// order of preference; each answered status, realm queries and txs on onyx-1.
 export const NETWORKS = {
-  local: { rpc: "http://127.0.0.1:26657", chainId: "dev" },
-  onyx: { rpc: "https://rpc.onyx.testnets.gno.land:443", chainId: "onyx-1" },
+  local: { rpcs: ["http://127.0.0.1:26657"], chainId: "dev" },
+  onyx: {
+    rpcs: [
+      "https://rpc.onyx.testnets.gno.land:443",
+      "https://rpc.apollo-validator.eu/gnoland-onyx", // Apollo Validator
+      "https://gno.rpc.testnet.cumulo.me", // Cumulo
+    ],
+    chainId: "onyx-1",
+  },
 } as const;
 
 const net = (env.KIBITZ_NETWORK ?? "local") as keyof typeof NETWORKS;
@@ -18,7 +28,8 @@ if (!(net in NETWORKS)) throw new Error(`KIBITZ_NETWORK must be one of ${Object.
 
 export const config = {
   network: net,
-  rpc: env.KIBITZ_RPC ?? NETWORKS[net].rpc,
+  // KIBITZ_RPCS: comma-separated failover list; KIBITZ_RPC: a single node.
+  rpcs: (env.KIBITZ_RPCS ?? env.KIBITZ_RPC ?? NETWORKS[net].rpcs.join(",")).split(",").map((u) => u.trim().replace(/\/+$/, "")).filter(Boolean),
   chainId: env.KIBITZ_CHAIN_ID ?? NETWORKS[net].chainId,
   realm: env.KIBITZ_REALM ?? "gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz",
   gnokey: env.GNOKEY_BIN ?? join(homedir(), "go", "bin", "gnokey"),

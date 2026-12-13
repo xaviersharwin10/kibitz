@@ -45,17 +45,45 @@ function unb64(s: string) {
   return new TextDecoder().decode(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)));
 }
 
-// Testnet RPC nodes occasionally hang a request; never let one stall the UI.
-// The app polls, so a timed-out read is simply retried on the next tick.
+// Testnet RPC nodes occasionally hang a request or go down for a while;
+// never let that stall the UI. Each read tries the node that last worked,
+// then the others in turn. Only an error from the realm itself is final.
+// The working node is remembered across visits, so a returning visitor
+// doesn't wait on a node that was down last time.
+const RPC_KEY = "kibitz.rpc";
+let rpcIdx = (() => {
+  try {
+    const i = config.rpcs.indexOf(localStorage.getItem(RPC_KEY) ?? "");
+    return i >= 0 ? i : 0;
+  } catch {
+    return 0; // no localStorage (server render)
+  }
+})();
+
 async function abciQuery(path: string, data: string): Promise<string> {
-  const url = `${config.rpc}/abci_query?path=${encodeURIComponent(JSON.stringify(path))}&data=${encodeURIComponent(b64(data))}`;
-  const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(10_000) });
-  if (!res.ok) throw new Error(`RPC HTTP ${res.status}`);
-  const body = await res.json();
-  const r = body?.result?.response?.ResponseBase;
-  if (!r) throw new Error("RPC: bad response");
-  if (r.Error) throw new Error(String(r.Log || "query failed").split("\n")[2] ?? "query failed");
-  return r.Data ? unb64(r.Data) : "";
+  let lastErr: unknown;
+  for (let i = 0; i < config.rpcs.length; i++) {
+    const idx = (rpcIdx + i) % config.rpcs.length;
+    let r;
+    try {
+      const url = `${config.rpcs[idx]}/abci_query?path=${encodeURIComponent(JSON.stringify(path))}&data=${encodeURIComponent(b64(data))}`;
+      const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(6_000) });
+      if (!res.ok) throw new Error(`RPC HTTP ${res.status}`);
+      const body = await res.json();
+      r = body?.result?.response?.ResponseBase;
+      if (!r) throw new Error("RPC: bad response");
+    } catch (e) {
+      lastErr = e;
+      continue; // node trouble: try the next one
+    }
+    if (idx !== rpcIdx) {
+      rpcIdx = idx;
+      try { localStorage.setItem(RPC_KEY, config.rpcs[idx]); } catch {}
+    }
+    if (r.Error) throw new Error(String(r.Log || "query failed").split("\n")[2] ?? "query failed");
+    return r.Data ? unb64(r.Data) : "";
+  }
+  throw lastErr instanceof Error ? lastErr : new Error("RPC unreachable");
 }
 
 /** Evaluates a realm expression returning a string, e.g. GameJSON(1). */

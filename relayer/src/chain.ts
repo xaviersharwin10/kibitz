@@ -15,6 +15,21 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const QUERY_TIMEOUT_MS = 15_000;
 const QUERY_ATTEMPTS = 8;
 
+// The node in use. Sticky: stay on a node while it works, move to the next
+// in the list when it fails (network error, 5xx, timeout), wrap around.
+let rpcIdx = 0;
+export const rpc = () => config.rpcs[rpcIdx];
+function failover(why: string) {
+  if (config.rpcs.length < 2) return;
+  const from = rpc();
+  rpcIdx = (rpcIdx + 1) % config.rpcs.length;
+  log(`RPC ${from} failing (${why.slice(0, 80)}); switching to ${rpc()}`);
+}
+// gnokey POSTs to the URL as given; nodes behind a path prefix redirect
+// without the trailing slash, which breaks the POST.
+const gnokeyRemote = (u: string) => (new URL(u).pathname.length > 1 ? u + "/" : u);
+const NETWORK_ERR = /unable to (call|send|unmarshal)|deadline exceeded|timeout|timed out|connection|EOF|HTTP 5\d\d|Bad Gateway|no such host|tls/i;
+
 async function abciQuery(path: string, data: string): Promise<string> {
   for (let attempt = 1; ; attempt++) {
     try {
@@ -22,6 +37,7 @@ async function abciQuery(path: string, data: string): Promise<string> {
     } catch (e) {
       const msg = (e as Error).message;
       if (/kibitz: /.test(msg) || attempt >= QUERY_ATTEMPTS) throw e;
+      failover(msg);
       const wait = Math.min(1000 * 2 ** (attempt - 1), 15_000);
       log(`query ${path} failed (${msg.slice(0, 120)}); retry ${attempt}/${QUERY_ATTEMPTS - 1} in ${wait}ms`);
       await sleep(wait);
@@ -30,7 +46,7 @@ async function abciQuery(path: string, data: string): Promise<string> {
 }
 
 async function abciQueryOnce(path: string, data: string): Promise<string> {
-  const url = `${config.rpc}/abci_query?path=${encodeURIComponent(JSON.stringify(path))}&data=${encodeURIComponent(Buffer.from(data).toString("base64"))}`;
+  const url = `${rpc()}/abci_query?path=${encodeURIComponent(JSON.stringify(path))}&data=${encodeURIComponent(Buffer.from(data).toString("base64"))}`;
   const res = await fetch(url, { signal: AbortSignal.timeout(QUERY_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`abci_query ${path}: HTTP ${res.status}`);
   const body = (await res.json()) as any;
@@ -128,14 +144,16 @@ async function callNow(
     "-gas-wanted", String(gas),
     "-max-deposit", config.maxDeposit,
     "-chainid", config.chainId,
-    "-remote", config.rpc,
+    "-remote", "", // filled per attempt: the node may change between tries
     "-home", config.gnoHome,
     "-insecure-password-stdin",
     ...(opts.send ? ["-send", opts.send] : []),
     keyName,
   ];
   const retries = opts.retries ?? 4;
+  const remoteAt = argv.indexOf("-remote") + 1;
   for (let attempt = 0; ; attempt++) {
+    argv[remoteAt] = gnokeyRemote(rpc());
     let { code, out } = await run(config.gnokey, argv, keyPassword(keyName) + "\n");
     // gnokey's keybase is a single-process LevelDB: when the relayer and
     // agents sign at the same moment one of them fails to open it. That
@@ -160,6 +178,7 @@ async function callNow(
     if (PERMANENT.test(msg) || attempt >= retries) {
       throw new TxError(func, msg);
     }
+    if (NETWORK_ERR.test(msg)) failover(msg);
     const wait = 1500 * 2 ** attempt;
     log(`${keyName} ${func} failed (${msg}); retry ${attempt + 1}/${retries} in ${wait}ms`);
     await sleep(wait);

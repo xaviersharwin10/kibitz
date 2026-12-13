@@ -309,7 +309,7 @@ async function showcase(opt: Record<string, string>) {
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
   const { pos, opt } = parseArgs(rest);
-  log(`network=${config.network} rpc=${config.rpc} realm=${config.realm}`);
+  log(`network=${config.network} rpcs=${config.rpcs.join(" ")} realm=${config.realm}`);
   switch (cmd) {
     case "setup":
       return setup();
