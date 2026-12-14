@@ -47,12 +47,21 @@ const MAX_MATCHES = 5;
 /** "Sindarov, Javokhir" -> "Sindarov"; "Gukesh D" -> "Gukesh". */
 export const lastName = (n: string) => (n.includes(",") ? n.split(",")[0] : n.split(" ")[0]).trim();
 
-/** On-chain label, e.g. "Sunway Sitges 2026 | Group A R2: Jacobson-Moussard". */
+/** Keeps what the realm keeps in a label (it drops other characters, e.g.
+ *  "|" and accents), so the label we send is the label stored. */
+const realmSafe = (s: string) =>
+  s.normalize("NFD").replace(/[^a-zA-Z0-9 +\-=.,:;%/#!?@()']/g, "").replace(/\s+/g, " ").trim();
+
+/** Labels compare equal if they differ only in spacing (older games were
+ *  stored with the realm's own cleanup, which can leave double spaces). */
+export const sameLabel = (a: string, b: string) => a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
+
+/** On-chain label, e.g. "Sunway Sitges 2026 Group A R2: Jacobson-Moussard". */
 export function matchLabel(event: string, round: string, white: string, black: string): string {
   const r = round.match(/^Round (\d+)$/i);
-  const head = r ? `${event} R${r[1]}` : `${event} ${round}`;
-  const players = `: ${lastName(white)}-${lastName(black)}`;
-  return head.slice(0, 80 - players.length).trim() + players;
+  const head = realmSafe(r ? `${event} R${r[1]}` : `${event} ${round}`);
+  const players = realmSafe(`: ${lastName(white)}-${lastName(black)}`);
+  return (head.slice(0, 80 - players.length).trim() + players).slice(0, 80);
 }
 
 /** Classical, standard chess only: faster games void most markets, and the

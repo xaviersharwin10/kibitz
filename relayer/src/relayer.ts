@@ -24,7 +24,7 @@ import { call, chainNow, listKeys, qjson, resolveGas, TxError } from "./chain.ts
 import { config } from "./config.ts";
 import { Engine } from "./engine.ts";
 import { LiveSource, ReplaySource, type MoveSource } from "./sources.ts";
-import { fetchSchedule, type Match } from "../../web/src/lib/schedule.ts";
+import { fetchSchedule, sameLabel, type Match } from "../../web/src/lib/schedule.ts";
 
 const log = (...a: unknown[]) => console.log(new Date().toISOString(), "[relayer]", ...a);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -216,7 +216,7 @@ async function ensureGame(label: string, mode: "live" | "replay", white: string,
       return g.id;
     }
   }
-  const onChain = (await recentGames()).find((g) => g.label === label && g.mode === mode && g.status === "live");
+  const onChain = (await recentGames()).find((g) => sameLabel(g.label, label) && g.mode === mode && g.status === "live");
   if (onChain) {
     state[stateKey] = onChain.id;
     saveState(state);
@@ -319,12 +319,12 @@ async function liveDirector(opt: { window: number; movetime: number; startPly?: 
     if (!running) {
       try {
         const schedule = await fetchSchedule(lichessGet);
-        const labels = new Set(schedule.map((m) => m.label).filter(Boolean));
+        const labels = schedule.map((m) => m.label).filter((l): l is string => !!l);
         // A live game left on chain by an earlier run that is no longer on
         // the schedule (its game ended while we were down): close it, so
         // the app doesn't show a frozen "live" board.
         for (const g of (await recentGames()).filter((g) => g.mode === "live" && g.status === "live")) {
-          if (labels.has(g.label)) continue;
+          if (labels.some((l) => sameLabel(l, g.label))) continue;
           log(`live: closing stale game #${g.id} (${g.label})`);
           await call(config.keys.relayer, "EndGame", [g.id, "*"]);
         }

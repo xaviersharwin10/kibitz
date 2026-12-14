@@ -7,7 +7,7 @@
 
 import { useEffect, useState } from "react";
 import type { Game } from "@/lib/chain";
-import { fetchSchedule, lastName, type Match } from "@/lib/schedule";
+import { fetchSchedule, lastName, sameLabel, type Match } from "@/lib/schedule";
 
 const REFRESH_MS = 5 * 60_000;
 
@@ -68,7 +68,7 @@ export function ScheduleBanner({ games, gameId, onPick }: { games: Game[]; gameI
       <div className="mt-3 flex snap-x gap-2.5 overflow-x-auto pb-1 [scrollbar-width:thin] xl:grid xl:grid-cols-5 xl:overflow-visible">
         {list.map((m) => (
           <MatchCard key={m.roundId} m={m} now={now}
-            game={m.label ? games.find((g) => g.mode === "live" && g.label === m.label) : undefined}
+            game={m.label ? games.find((g) => g.mode === "live" && sameLabel(g.label, m.label!)) : undefined}
             gameId={gameId} onPick={onPick} />
         ))}
       </div>
