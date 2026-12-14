@@ -19,7 +19,7 @@ Kibitz turns each move of a grandmaster chess game into a tiny parimutuel market
 ## Links
 
 - Web app: https://kibitz-tau.vercel.app
-- Play in gnoweb, no frontend needed: https://onyx.testnets.gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz
+- Play in gnoweb, no frontend needed: https://onyx.testnets.gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/v2
 - Code: https://github.com/xaviersharwin10/kibitz
 - Demo video: TODO
 

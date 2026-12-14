@@ -3,6 +3,7 @@
 .git
 web
 !web/src/lib/showcase.json
+!web/src/lib/schedule.ts
 agents
 relayer/state
 **/*.secret

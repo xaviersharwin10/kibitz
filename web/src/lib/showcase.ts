@@ -28,8 +28,9 @@ export function activityOf(m: Market | null | undefined): Activity {
 }
 
 /**
- * The game a newcomer should land on: the live game with the most people
- * in its market (then the most money, then the newest), else the newest game.
+ * The game a newcomer should land on: a real game being played right now,
+ * else the live game with the most people in its market (then the most
+ * money, then the newest), else the newest game.
  */
 export function busiestGame(games: Game[], act: Record<number, Activity>): Game | undefined {
   const live = games.filter((g) => g.status === "live");
@@ -37,7 +38,8 @@ export function busiestGame(games: Game[], act: Record<number, Activity>): Game 
   return [...live].sort((a, b) => {
     const x = act[a.id] ?? { players: 0, total: 0 };
     const y = act[b.id] ?? { players: 0, total: 0 };
-    return y.players - x.players || y.total - x.total || b.id - a.id;
+    const real = Number(b.mode === "live") - Number(a.mode === "live");
+    return real || y.players - x.players || y.total - x.total || b.id - a.id;
   })[0];
 }
 

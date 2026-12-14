@@ -11,6 +11,7 @@ import { Board } from "./Board";
 import { CallPanel } from "./CallPanel";
 import { activityOf, busiestGame, etaText, pickerGames, secondsToNext, upNext, type Activity } from "@/lib/showcase";
 import { CrowdBar, EventCard, Scoresheet, ThemePicker, UpNext } from "./Broadcast";
+import { ScheduleBanner } from "./Schedule";
 import { Intro } from "./Intro";
 import { LeaderTable } from "./LeaderTable";
 import { Confetti, PlayerPlate, RevealOverlay } from "./Stage";
@@ -94,9 +95,12 @@ export default function KibitzApp() {
       if (fromUrl > 0) follow.current = false;
       const id = fromUrl > 0 ? fromUrl : busiestGame(gs, act)?.id;
       if (id) switchGame(id);
-    } else if (follow.current && gs.find((g) => g.id === cur)?.status !== "live") {
+    } else if (follow.current) {
+      // Move on when our game ends, or when a real game goes live while we watch a replay.
+      const g = gs.find((x) => x.id === cur);
       const best = busiestGame(gs, act);
-      if (best && best.status === "live") switchGame(best.id);
+      if (best && best.status === "live" && best.id !== cur &&
+          (g?.status !== "live" || (best.mode === "live" && g.mode !== "live"))) switchGame(best.id);
     }
   }, [switchGame]);
 
@@ -336,6 +340,8 @@ export default function KibitzApp() {
 
         {introOpen && <Intro onClose={closeIntro} />}
 
+        <ScheduleBanner games={games} gameId={gameId} onPick={pickGame} />
+
         <div className="xl:hidden"><GameTabs games={picker} gameId={gameId} onPick={pickGame} activity={activity} /></div>
 
         {liveElsewhere && liveElsewhere.status === "live" && liveElsewhere.id !== game?.id && (
@@ -370,7 +376,7 @@ export default function KibitzApp() {
             <aside className="order-3 grid gap-5 sm:grid-cols-[280px_minmax(0,1fr)] lg:col-span-2 xl:sticky xl:top-[84px] xl:order-1 xl:col-span-1 xl:flex xl:h-[calc(100vh-104px)] xl:flex-col">
               <div className="hidden xl:block"><GameTabs games={picker} gameId={gameId} onPick={pickGame} activity={activity} vertical /></div>
               <EventCard game={game} />
-              {next && game.status === "live" && <UpNext item={next} eta={nextEta} />}
+              {next && game.status === "live" && game.mode !== "live" && <UpNext item={next} eta={nextEta} />}
               <div className="flex max-h-80 min-h-0 xl:max-h-none xl:flex-1 [&>*]:flex-1">
                 <Scoresheet game={game} history={history} current={market} calls={calls} />
               </div>

@@ -12,7 +12,7 @@ const env = process.env;
 // fine, so the relayer fails over to independent community nodes. Listed in
 // order of preference; each answered status, realm queries and txs on onyx-1.
 export const NETWORKS = {
-  local: { rpcs: ["http://127.0.0.1:26657"], chainId: "dev" },
+  local: { rpcs: ["http://127.0.0.1:26657"], chainId: "dev", realm: "gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz" },
   onyx: {
     rpcs: [
       "https://onyx.rpc.onbloc.xyz", // Onbloc (Adena's team)
@@ -21,6 +21,8 @@ export const NETWORKS = {
       "https://gno.rpc.testnet.cumulo.me", // Cumulo
     ],
     chainId: "onyx-1",
+    // v2: the people-only realm (v1 at .../kibitz had the betting bots).
+    realm: "gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/v2",
   },
 } as const;
 
@@ -32,7 +34,7 @@ export const config = {
   // KIBITZ_RPCS: comma-separated failover list; KIBITZ_RPC: a single node.
   rpcs: (env.KIBITZ_RPCS ?? env.KIBITZ_RPC ?? NETWORKS[net].rpcs.join(",")).split(",").map((u) => u.trim().replace(/\/+$/, "")).filter(Boolean),
   chainId: env.KIBITZ_CHAIN_ID ?? NETWORKS[net].chainId,
-  realm: env.KIBITZ_REALM ?? "gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz",
+  realm: env.KIBITZ_REALM ?? NETWORKS[net].realm,
   gnokey: env.GNOKEY_BIN ?? join(homedir(), "go", "bin", "gnokey"),
   gnoHome: env.GNO_HOME ?? join(homedir(), ".config", "gno"),
   // gnokey keybase names

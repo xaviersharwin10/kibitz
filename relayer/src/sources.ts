@@ -17,6 +17,8 @@ export interface MoveSource {
   result(): string;
   /** False when ply n will never come (a replay past its last move). Live sources can't know. */
   has?(n: number): boolean;
+  /** True when ply n has already been played (a live source catching up). */
+  played?(n: number): boolean;
   close(): void;
 }
 
@@ -115,10 +117,27 @@ export class LiveSource implements MoveSource {
   private waiters: (() => void)[] = [];
   private stopped = false;
   private roundId: string;
+  private gameId?: string;
+  private warned = false;
+  private seen = false;
 
-  constructor(roundId: string) {
+  /** @param gameId the Lichess game (chapter) to follow; a round streams
+   *  every board, and without one only a single-board round makes sense. */
+  constructor(roundId: string, gameId?: string) {
     this.roundId = roundId;
+    this.gameId = gameId;
     void this.loop();
+  }
+
+  played(n: number) {
+    return n <= this.plies.length;
+  }
+
+  /** Resolves once the game's first PGN has arrived (names, moves so far). */
+  async first(timeoutMs: number): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    while (!this.seen && Date.now() < deadline) await sleep(500);
+    if (!this.seen) throw new Error(`no PGN for ${this.gameId ?? this.roundId} within ${timeoutMs / 1000}s`);
   }
 
   private async loop() {
@@ -154,8 +173,17 @@ export class LiveSource implements MoveSource {
 
   private update(pgn: string) {
     const g = parsePgn(pgn);
+    const url = g.headers.GameURL ?? g.headers.Site ?? "";
+    if (this.gameId && !url.endsWith("/" + this.gameId)) return; // another board
+    // The realm's move checker plays standard chess from the start position.
+    if ((g.headers.Variant && g.headers.Variant !== "Standard") || g.headers.FEN) {
+      if (!this.warned) console.log(new Date().toISOString(), `[live] ${url}: not standard chess from the start; ignoring`);
+      this.warned = true;
+      return;
+    }
     ({ white: this.white, black: this.black } = names(g));
     this.title = gameTitle(g.headers);
+    this.seen = true;
     const plies = replay(g);
     // Never go backwards: a shorter PGN is an upstream correction we cannot undo on chain.
     if (plies.length > this.plies.length) {

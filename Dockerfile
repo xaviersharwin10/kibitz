@@ -18,7 +18,7 @@ COPY relayer/package.json relayer/package-lock.json relayer/
 RUN cd relayer && npm ci --omit=dev \
  && find node_modules/stockfish/src -type f -name 'stockfish-*' ! -name '*-lite-single-*' -delete
 COPY relayer/src relayer/src
-COPY web/src/lib/showcase.json web/src/lib/showcase.json
+COPY web/src/lib/showcase.json web/src/lib/schedule.ts web/src/lib/
 COPY data/captures/*.pgn data/captures/
 COPY data/classics data/classics
 COPY deploy/worker.ts deploy/worker.ts

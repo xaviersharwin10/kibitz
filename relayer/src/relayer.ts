@@ -2,13 +2,16 @@
 //
 //   node src/relayer.ts setup                      # admin: point the realm at the relayer key
 //   node src/relayer.ts replay <file.pgn> [opts]   # play a captured game onto the chain
-//   node src/relayer.ts live <lichessRoundId> [opts]
+//   node src/relayer.ts live <lichessRoundId> [--board <lichessGameId>] [opts]
 //   node src/relayer.ts resolve                    # settle markets whose dispute window passed
-//   node src/relayer.ts showcase [opts]            # the featured playlist, one game at a time, forever
+//   node src/relayer.ts showcase [opts]            # the featured playlist, one game at a time, forever,
+//                                                  # plus each scheduled real game while it is played
+//                                                  # (--live off for replays only)
 //
 // Options: --game-id N (resume), --label "...", --start-ply 16, --window 60,
 //          --scale 0.25 (replay speed), --min 0 (min replay delay, s), --max 150,
-//          --book 2 (delay for opening plies), --movetime 1500 (Stockfish ms)
+//          --book 2 (delay for opening plies), --movetime 1500 (Stockfish ms),
+//          --live off (showcase without real games), --live-start-ply N
 //
 // Crash-safe: all progress lives on chain. On restart with --game-id the
 // relayer reads the game's ply and open market from the realm and carries
@@ -21,6 +24,7 @@ import { call, chainNow, listKeys, qjson, resolveGas, TxError } from "./chain.ts
 import { config } from "./config.ts";
 import { Engine } from "./engine.ts";
 import { LiveSource, ReplaySource, type MoveSource } from "./sources.ts";
+import { fetchSchedule, type Match } from "../../web/src/lib/schedule.ts";
 
 const log = (...a: unknown[]) => console.log(new Date().toISOString(), "[relayer]", ...a);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -120,8 +124,9 @@ async function runGame(source: MoveSource, gameId: number, opts: { movetime: num
 
       // 1. open the market for the next ply (top 3 Stockfish candidates)
       let market: MarketView | null = g.openMarket ? await qjson<MarketView>(`MarketJSON(${g.openMarket})`) : null;
-      // (A replay knows when it has run out: no market for a move that never comes.)
-      if (!market && next >= g.startPly && (source.has?.(next) ?? true)) {
+      // (A replay knows when it has run out: no market for a move that never comes.
+      // A live game joined late skips markets for moves already on the board.)
+      if (!market && next >= g.startPly && (source.has?.(next) ?? true) && !source.played?.(next)) {
         const lines = await engine.analyse(g.fen, opts.movetime, 3);
         if (lines.length) {
           const id = await openMarket(g, next, lines.map((l) => l.uci), lines.map((l) => l.san));
@@ -259,6 +264,10 @@ async function showcase(opt: Record<string, string>) {
     if (last) i = labels.indexOf(last.label) + (last.status === "live" ? 0 : 1);
   }
 
+  if (opt["live"] !== "off") {
+    void liveDirector({ window, movetime: Number(opt["movetime"] ?? 1500), startPly: opt["live-start-ply"] ? Number(opt["live-start-ply"]) : undefined });
+  }
+
   const resolver = setInterval(() => void resolveDue().catch((e) => log("resolver:", e.message)), 15_000);
   try {
     for (;; i++) {
@@ -293,6 +302,63 @@ async function showcase(opt: Record<string, string>) {
   } finally {
     clearInterval(resolver);
   }
+}
+
+// ---- live director ----------------------------------------------------------------
+//
+// Alongside the replays, the relayer watches the live schedule (the same
+// list the web app's banner shows) and, once a scheduled game starts, opens
+// markets on it move by move. One real game at a time, like the showcase.
+
+const lichessGet = (u: string) =>
+  fetch(u, { headers: { "User-Agent": "kibitz-relayer/0.1 (hackathon project)" }, signal: AbortSignal.timeout(20_000) });
+
+async function liveDirector(opt: { window: number; movetime: number; startPly?: number }) {
+  let running: string | null = null;
+  for (;;) {
+    if (!running) {
+      try {
+        const schedule = await fetchSchedule(lichessGet);
+        const labels = new Set(schedule.map((m) => m.label).filter(Boolean));
+        // A live game left on chain by an earlier run that is no longer on
+        // the schedule (its game ended while we were down): close it, so
+        // the app doesn't show a frozen "live" board.
+        for (const g of (await recentGames()).filter((g) => g.mode === "live" && g.status === "live")) {
+          if (labels.has(g.label)) continue;
+          log(`live: closing stale game #${g.id} (${g.label})`);
+          await call(config.keys.relayer, "EndGame", [g.id, "*"]);
+        }
+        const m = schedule.find((m) => m.live && m.gameId && m.label);
+        if (m) {
+          running = m.label!;
+          void runLive(m, opt)
+            .catch((e) => log(`live: ${m.label} stopped (${(e as Error).message}); will pick it up again`))
+            .finally(() => (running = null));
+        } else if (schedule[0]) {
+          const s = schedule[0];
+          log(`live: nothing on now; next ${s.label ?? s.event + " " + s.round} at ${new Date(s.startsAt * 1000).toISOString()}`);
+        }
+      } catch (e) {
+        log("live: schedule:", (e as Error).message);
+      }
+    }
+    await sleep(120_000);
+  }
+}
+
+async function runLive(m: Match, opt: { window: number; movetime: number; startPly?: number }) {
+  log(`live: going live on ${m.label} (lichess ${m.roundId}/${m.gameId})`);
+  const src = new LiveSource(m.roundId, m.gameId);
+  try {
+    await src.first(60_000);
+  } catch (e) {
+    src.close();
+    throw e;
+  }
+  const gameId = await ensureGame(m.label!, "live", m.white!, m.black!, {
+    "start-ply": String(opt.startPly ?? 0), window: String(opt.window),
+  });
+  await runGame(src, gameId, { movetime: opt.movetime, mode: "live", settle: false });
 }
 
 // ---- main ------------------------------------------------------------------------
@@ -332,14 +398,14 @@ async function main() {
     case "live": {
       const round = pos[0];
       if (!round) throw new Error("usage: live <lichessRoundId>");
-      const src = new LiveSource(round);
-      await sleep(5000); // let the first PGN arrive for player names
+      const src = new LiveSource(round, opt["board"] || undefined);
+      await src.first(60_000); // player names and the moves so far
       const label = opt["label"] ?? src.title;
       const gameId = await ensureGame(label, "live", src.white, src.black, opt);
       return runGame(src, gameId, { movetime: Number(opt["movetime"] ?? 1500), mode: "live" });
     }
     default:
-      console.log("usage: relayer.ts setup | replay <file.pgn> [--start-ply N --window S --scale X] | showcase [--window S --intermission S --from i] | live <roundId> | resolve");
+      console.log("usage: relayer.ts setup | replay <file.pgn> [--start-ply N --window S --scale X] | showcase [--window S --intermission S --from i] | live <roundId> [--board gameId] | resolve");
       process.exit(2);
   }
 }
