@@ -43,6 +43,18 @@ export async function connect(): Promise<string> {
 }
 
 /**
+ * The address of a wallet that already approved this site, without any popup;
+ * null if Adena is locked, not connected yet, or on another chain. Lets a
+ * reload (or a remount) keep the player signed in.
+ */
+export async function existing(): Promise<string | null> {
+  const a = window.adena;
+  if (!a) return null;
+  const r = await a.GetAccount().catch(() => null);
+  return r?.status === "success" && r.data.chainId === config.chainId ? r.data.address : null;
+}
+
+/**
  * Calls a realm function. Storage deposits use the chain default ceiling.
  * Gas price on onyx-1 is 1 ugnot per 1000 gas.
  */

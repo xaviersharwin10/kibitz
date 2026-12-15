@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, gnot, shortAddr, type Claimable, type Game, type Leaderboard, type Market, type Params } from "@/lib/chain";
-import { callRealm, connect, hasAdena } from "@/lib/adena";
+import { callRealm, connect, existing, hasAdena } from "@/lib/adena";
 import { callStats, useCalls } from "@/lib/calls";
 import { config, realmWebPath } from "@/lib/config";
 import { useBoardTheme } from "@/lib/prefs";
@@ -143,7 +143,10 @@ export default function KibitzApp() {
   }, []);
 
   useEffect(() => {
-    const check = () => setWalletFound(hasAdena());
+    const check = () => {
+      setWalletFound(hasAdena());
+      existing().then((a) => a && setAddr((cur) => cur ?? a)).catch(() => {});
+    };
     const ts = [0, 1000, 3000].map((ms) => setTimeout(check, ms));
     const intro = setTimeout(() => setIntroOpen(localStorage.getItem(INTRO_KEY) !== "1"), 0);
     return () => { ts.forEach(clearTimeout); clearTimeout(intro); };
