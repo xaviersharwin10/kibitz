@@ -39,10 +39,11 @@ Kibitz turns each move of a grandmaster chess game into a tiny parimutuel market
   - Anand–Carlsen, Chennai 2013
   - Kasparov's Immortal, 1999
 - Every visitor lands on the same move, and the app shows how many players are in and what's up next.
+- Real games too: a banner shows the next five classical games from the top Lichess broadcasts (board 1 of each event). When one starts, the relayer follows it move by move and opens a market on every move, and the app switches everyone to it.
 - People only: there is no house and there are no bots. The relayer and admin keys are barred from betting by the realm, so every pool is other players' money.
 
 **The Gno component.**
-- `r/…/kibitz` is the realm. It holds games, markets, bets, disputes, pull-based claims, the leaderboard, a public audit log of every privileged action, and `Render()` pages with an SVG board, odds bars and Bet links.
+- `r/…/kibitz/v2` is the realm. It holds games, markets, bets, disputes, pull-based claims, the leaderboard, a public audit log of every privileged action, and `Render()` pages with an SVG board, odds bars and Bet links.
 - `p/…/kibitz/chess` is a FIDE-rules move validator, vendored and updated from GnoChess, with tests that replay 991 plies of real World Championship games.
 - `p/…/kibitz/pool` is generic parimutuel math: integer-only, 128-bit mulDiv, and a dust counter, so the payouts plus dust always equal the pool. It is reusable by any realm.
 - `p/…/kibitz/svg` renders a FEN as an SVG board, plus odds bars.
