@@ -6,12 +6,15 @@
 //   node src/relayer.ts resolve                    # settle markets whose dispute window passed
 //   node src/relayer.ts showcase [opts]            # the featured playlist, one game at a time, forever,
 //                                                  # plus each scheduled real game while it is played
-//                                                  # (--live off for replays only)
+//                                                  # (--live off for replays only,
+//                                                  #  --replays off for live games only)
 //
 // Options: --game-id N (resume), --label "...", --start-ply 16, --window 60,
 //          --scale 0.25 (replay speed), --min 0 (min replay delay, s), --max 150,
 //          --book 2 (delay for opening plies), --movetime 1500 (Stockfish ms),
-//          --live off (showcase without real games), --live-start-ply N
+//          --live off (showcase without real games), --live-start-ply N,
+//          --replays off (live games only, for mainnet), --min-balance 8 (GNOT:
+//          start no new live game below it)
 //
 // Crash-safe: all progress lives on chain. On restart with --game-id the
 // relayer reads the game's ply and open market from the realm and carries
@@ -20,7 +23,7 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { call, callBatch, chainNow, listKeys, payoutGas, qjson, resolveGas, TxError } from "./chain.ts";
+import { balance, call, callBatch, chainNow, listKeys, payoutGas, qjson, resolveGas, TxError } from "./chain.ts";
 import { config } from "./config.ts";
 import { Engine } from "./engine.ts";
 import { LiveSource, ReplaySource, type MoveSource } from "./sources.ts";
@@ -321,10 +324,20 @@ async function showcase(opt: Record<string, string>) {
   }
 
   if (opt["live"] !== "off") {
-    void liveDirector({ window, movetime: Number(opt["movetime"] ?? 1500), startPly: opt["live-start-ply"] ? Number(opt["live-start-ply"]) : undefined });
+    void liveDirector({
+      window, movetime: Number(opt["movetime"] ?? 1500),
+      startPly: opt["live-start-ply"] ? Number(opt["live-start-ply"]) : undefined,
+      minBalance: BigInt(Math.round(Number(opt["min-balance"] ?? 0) * 1e6)),
+    });
   }
 
   const resolver = setInterval(() => void resolveDue().catch((e) => log("resolver:", e.message)), 15_000);
+  // --replays off (mainnet): live games only. Replays there would spend real
+  // gas on games nobody can bet on.
+  if (opt["replays"] === "off") {
+    log("showcase: replays off; live games only");
+    return new Promise<void>(() => {});
+  }
   try {
     for (;; i++) {
       const item = list.games[i % list.games.length];
@@ -369,7 +382,7 @@ async function showcase(opt: Record<string, string>) {
 const lichessGet = (u: string) =>
   fetch(u, { headers: { "User-Agent": "kibitz-relayer/0.1 (hackathon project)" }, signal: AbortSignal.timeout(20_000) });
 
-async function liveDirector(opt: { window: number; movetime: number; startPly?: number }) {
+async function liveDirector(opt: { window: number; movetime: number; startPly?: number; minBalance?: bigint }) {
   // Usually one real game at a time (one busy market beats several empty
   // ones), but a featured game (super-GMs, star players) goes live as soon
   // as it starts, even next to another.
@@ -390,6 +403,15 @@ async function liveDirector(opt: { window: number; movetime: number; startPly?: 
       }
       const live = schedule.filter((m) => m.markets && m.live && m.gameId && m.label && !running.has(m.label));
       const pick = [...live.filter((m) => m.featured), ...(running.size === 0 ? live.filter((m) => !m.featured).slice(0, 1) : [])];
+      // Spending cap: below the floor, finish the games already running but
+      // start no new ones (each costs a few GNOT in gas and history).
+      if (pick.length && opt.minBalance) {
+        const bal = await balance(keyAddress(config.keys.relayer));
+        if (bal < opt.minBalance) {
+          log(`live: relayer balance ${Number(bal) / 1e6} GNOT is under the ${Number(opt.minBalance) / 1e6} GNOT floor; not starting ${pick.length} game(s)`);
+          pick.length = 0;
+        }
+      }
       for (const m of pick) {
         const label = m.label!;
         running.add(label);
@@ -468,7 +490,7 @@ async function main() {
       return runGame(src, gameId, { movetime: Number(opt["movetime"] ?? 1500), mode: "live" });
     }
     default:
-      console.log("usage: relayer.ts setup | replay <file.pgn> [--start-ply N --window S --scale X] | showcase [--window S --intermission S --from i] | live <roundId> [--board gameId] | resolve");
+      console.log("usage: relayer.ts setup | replay <file.pgn> [--start-ply N --window S --scale X] | showcase [--window S --intermission S --from i --replays off --min-balance G] | live <roundId> [--board gameId] | resolve");
       process.exit(2);
   }
 }

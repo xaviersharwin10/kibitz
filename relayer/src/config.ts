@@ -26,6 +26,13 @@ export const NETWORKS = {
     // Claim; v1 at .../kibitz had betting bots).
     realm: "gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/v5",
   },
+  // Real GNOT. Live games only (the realm refuses bets on replays), and the
+  // relayer stops starting games below a balance floor (--min-balance).
+  mainnet: {
+    rpcs: ["https://rpc.gno.land:443"],
+    chainId: "gnoland-1",
+    realm: "gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz",
+  },
 } as const;
 
 const net = (env.KIBITZ_NETWORK ?? "local") as keyof typeof NETWORKS;
