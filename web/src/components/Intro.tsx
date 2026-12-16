@@ -1,4 +1,5 @@
 "use client";
+import { config } from "@/lib/config";
 
 const STEPS = [
   { n: "1", title: "Watch", text: "World-class chess, move by move." },
@@ -17,7 +18,7 @@ export function Intro({ onClose }: { onClose: () => void }) {
           <h1 className="font-display text-[22px] font-bold leading-[1.05] text-white sm:text-[26px]">
             Everyone who loves chess <span className="italic text-gold-gradient">calls the next move.</span>
           </h1>
-          <p className="mt-1 text-xs text-white/55">Now prove it. Free to play; bet testnet GNOT if you dare.</p>
+          <p className="mt-1 text-xs text-white/55">Now prove it. Free to play; bet {config.real ? "real GNOT on live games" : "testnet GNOT"} if you dare.</p>
         </div>
         <ol className="grid flex-1 grid-cols-3 gap-2">
           {STEPS.map((s) => (

@@ -4,7 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, gnot, shortAddr, type Claimable, type Game, type Leaderboard, type Market, type Params } from "@/lib/chain";
 import { callRealm, connect, existing, hasAdena } from "@/lib/adena";
 import { callStats, useCalls } from "@/lib/calls";
-import { config, realmWebPath } from "@/lib/config";
+import { config, realmWebPath, switchNetwork } from "@/lib/config";
+import { useNetwork } from "@/lib/useNetwork";
+import NetworkSwitch from "./NetworkSwitch";
 import { useBoardTheme } from "@/lib/prefs";
 import { cleanLabel, material, moveNumber, plyMove, surname } from "@/lib/moves";
 import { Board } from "./Board";
@@ -36,6 +38,7 @@ function useChainClock(serverNow: number | undefined) {
 }
 
 export default function KibitzApp() {
+  const net = useNetwork();
   const [params, setParams] = useState<Params | null>(null);
   const [games, setGames] = useState<Game[]>([]);
   const [gameId, setGameId] = useState<number | null>(null);
@@ -382,7 +385,7 @@ export default function KibitzApp() {
       <main className="mx-auto w-full max-w-[1920px] space-y-5 px-3 pb-24 pt-5 sm:px-5 lg:pb-10 2xl:px-8">
         {rpcError && (
           <div className="rounded-xl bg-rose-500/10 px-4 py-2.5 text-sm text-rose-200 ring-1 ring-rose-400/30">
-            The testnet is slow to answer right now. Retrying automatically…
+            {net.real ? "Gno.land" : "The testnet"} is slow to answer right now. Retrying automatically…
           </div>
         )}
 
@@ -409,12 +412,19 @@ export default function KibitzApp() {
             <div className="font-display text-6xl text-white/20">♞</div>
             <p className="mt-3 text-white/50">
               {rpcError && !params
-                ? "Can't reach the Gno testnet (onyx-1) right now. Retrying every few seconds…"
-                : games.length === 0 && params ? "No games yet. One starts when a broadcast or replay begins." : "Setting up the board…"}
+                ? `Can't reach ${net.chainName} (${net.chainId}) right now. Retrying every few seconds…`
+                : games.length === 0 && params
+                  ? net.real ? "No live game on mainnet right now. Markets open when the next real game starts." : "No games yet. One starts when a broadcast or replay begins."
+                  : "Setting up the board…"}
             </p>
+            {net.real && games.length === 0 && params && (
+              <button onClick={() => switchNetwork("testnet")} className="mt-3 rounded-full bg-white/10 px-4 py-1.5 text-xs font-bold hover:bg-white/20">
+                Play replays on testnet →
+              </button>
+            )}
             {rpcError && !params && (
               <p className="mt-1 max-w-md text-xs text-white/35">
-                The public testnet node is having a moment. The game carries on on chain; the board appears as soon as the node answers.
+                The public node is having a moment. The game carries on on chain; the board appears as soon as the node answers.
               </p>
             )}
           </div>
@@ -463,7 +473,7 @@ export default function KibitzApp() {
                   </span>
                   <span className="flex items-center gap-4">
                     <ThemePicker theme={theme} setTheme={setTheme} />
-                    <a className="hover:text-white/80" href={`${realmWebPath()}:game/${game.id}`} target="_blank" rel="noreferrer">
+                    <a className="hover:text-white/80" href={realmWebPath(`game/${game.id}`, net)} target="_blank" rel="noreferrer">
                       View on-chain ↗
                     </a>
                   </span>
@@ -532,11 +542,15 @@ export default function KibitzApp() {
         <footer className="space-y-1 pt-4 text-center text-xs text-white/35">
           <p>
             Every market lives on Gno.land: the chain checks each reported move is legal before anyone gets paid.{" "}
-            <a className="underline hover:text-white/70" href={realmWebPath()} target="_blank" rel="noreferrer">Play straight from gnoweb</a>.
+            <a className="underline hover:text-white/70" href={realmWebPath("", net)} target="_blank" rel="noreferrer">Play straight from gnoweb</a>.
           </p>
           <p>
-            Testnet GNOT only, free at <a className="underline hover:text-white/70" href={config.faucet} target="_blank" rel="noreferrer">faucet.gno.land</a>
-            {" · "}<span className="font-mono">{config.chainId}</span>
+            {net.real ? (
+              <>Real GNOT on Gno.land mainnet; replays are watch-only. Want to practise? <button className="underline hover:text-white/70" onClick={() => switchNetwork("testnet")}>Play on testnet</button></>
+            ) : (
+              <>Testnet GNOT only, free at <a className="underline hover:text-white/70" href={config.faucet} target="_blank" rel="noreferrer">faucet.gno.land</a></>
+            )}
+            {" · "}<span className="font-mono">{net.chainId}</span>
           </p>
         </footer>
       </main>
@@ -601,6 +615,7 @@ function Header({ addr, balance, walletFound, onConnect, streak, made, wins, liv
               {streak > 0 && <span className="text-gold">🔥 {streak}</span>}
             </span>
           )}
+          <NetworkSwitch />
           <button onClick={onHelp} className="hidden rounded-full px-3 py-1.5 text-xs font-semibold text-white/60 hover:bg-white/5 hover:text-white sm:block">How to play</button>
           {addr ? (
             <span className="flex items-center gap-2 rounded-full bg-white/5 py-1 pl-1 pr-3 text-xs ring-1 ring-white/10">

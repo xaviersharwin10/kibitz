@@ -1,28 +1,97 @@
-// Network settings. Defaults point at the Kibitz realm on Gno.land testnet
-// onyx-1; override with NEXT_PUBLIC_* env vars for a local gnodev.
-// Reads fail over through these nodes: Onyx's official RPC has outages while
-// the chain itself is fine. NEXT_PUBLIC_KIBITZ_RPCS (comma-separated)
-// overrides the list; NEXT_PUBLIC_KIBITZ_RPC pins a single node.
+// Network settings. The site serves two networks from one build:
+//   testnet  Gno.land Onyx (onyx-1), free GNOT from the faucet, live games
+//            and replays both open for bets. The default.
+//   mainnet  Gno.land (gnoland-1), real GNOT, bets on live games only (the
+//            realm refuses bets on replays).
+// The choice comes from ?net=testnet|mainnet (saved), else the saved choice,
+// else testnet. It is read once on load; switching reloads the page, so
+// every module sees the same network. The server render always uses testnet,
+// so text that names the network is shown only after mount (useNetwork).
+//
+// NEXT_PUBLIC_* env vars override the testnet entry (e.g. a local gnodev).
+// Testnet reads fail over through these nodes: Onyx's official RPC has
+// outages while the chain itself is fine.
 const ONYX_RPCS = [
   "https://onyx.rpc.onbloc.xyz", // Onbloc (Adena's team)
   "https://rpc.onyx.testnets.gno.land",
   "https://rpc.apollo-validator.eu/gnoland-onyx", // Apollo Validator
   "https://gno.rpc.testnet.cumulo.me", // Cumulo
 ];
-const rpcs = (process.env.NEXT_PUBLIC_KIBITZ_RPCS ?? process.env.NEXT_PUBLIC_KIBITZ_RPC ?? ONYX_RPCS.join(","))
-  .split(",").map((u) => u.trim().replace(/\/+$/, "")).filter(Boolean);
+const list = (s: string) => s.split(",").map((u) => u.trim().replace(/\/+$/, "")).filter(Boolean);
+const env = process.env;
+
+export type NetworkId = "testnet" | "mainnet";
+
+export type Network = {
+  id: NetworkId;
+  label: string;
+  rpcs: string[];
+  chainId: string;
+  chainName: string;
+  realm: string;
+  gnoweb: string;
+  /** Real money: bets use mainnet GNOT. */
+  real: boolean;
+};
+
+export const NETWORKS: Record<NetworkId, Network> = {
+  testnet: {
+    id: "testnet",
+    label: "Testnet",
+    rpcs: list(env.NEXT_PUBLIC_KIBITZ_RPCS ?? env.NEXT_PUBLIC_KIBITZ_RPC ?? ONYX_RPCS.join(",")),
+    chainId: env.NEXT_PUBLIC_KIBITZ_CHAIN_ID ?? "onyx-1",
+    chainName: env.NEXT_PUBLIC_KIBITZ_CHAIN_NAME ?? "Gno.land Onyx testnet",
+    realm: env.NEXT_PUBLIC_KIBITZ_REALM ?? "gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/v5", // v5: empty markets not stored, settled ones pruned
+    gnoweb: env.NEXT_PUBLIC_KIBITZ_GNOWEB ?? "https://onyx.testnets.gno.land",
+    real: false,
+  },
+  mainnet: {
+    id: "mainnet",
+    label: "Mainnet",
+    rpcs: ["https://rpc.gno.land"],
+    chainId: "gnoland-1",
+    chainName: "Gno.land",
+    realm: "gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz",
+    gnoweb: "https://gno.land",
+    real: true,
+  },
+};
+
+const NET_KEY = "kibitz.net";
+const isNet = (v: unknown): v is NetworkId => v === "testnet" || v === "mainnet";
+
+function pick(): NetworkId {
+  if (typeof window === "undefined") return "testnet";
+  try {
+    const q = new URLSearchParams(window.location.search).get("net");
+    if (isNet(q)) {
+      localStorage.setItem(NET_KEY, q);
+      return q;
+    }
+    const saved = localStorage.getItem(NET_KEY);
+    if (isNet(saved)) return saved;
+  } catch { /* no storage: default */ }
+  return "testnet";
+}
+
+const net = NETWORKS[pick()];
 
 export const config = {
-  rpcs,
-  rpc: rpcs[0], // the network URL handed to Adena
-  chainId: process.env.NEXT_PUBLIC_KIBITZ_CHAIN_ID ?? "onyx-1",
-  chainName: process.env.NEXT_PUBLIC_KIBITZ_CHAIN_NAME ?? "Gno.land Onyx testnet",
-  realm:
-    process.env.NEXT_PUBLIC_KIBITZ_REALM ??
-    "gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/v5", // v5: empty markets not stored, settled ones pruned
-  gnoweb: process.env.NEXT_PUBLIC_KIBITZ_GNOWEB ?? "https://onyx.testnets.gno.land",
+  ...net,
+  network: net.id,
+  rpc: net.rpcs[0], // the network URL handed to Adena
   faucet: "https://faucet.gno.land",
 };
 
-export const realmWebPath = (sub = "") =>
-  `${config.gnoweb}/${config.realm.replace(/^gno\.land\//, "")}${sub ? ":" + sub : ""}`;
+/** Switch networks: saved, then a reload so every module starts over on it. */
+export function switchNetwork(id: NetworkId) {
+  if (id === config.network) return;
+  try { localStorage.setItem(NET_KEY, id); } catch { /* ignore */ }
+  const u = new URL(window.location.href);
+  u.searchParams.set("net", id);
+  window.location.assign(u.toString());
+}
+
+/** The realm's gnoweb page; pass the rendered network (useNetwork) in JSX. */
+export const realmWebPath = (sub = "", n: Network = config) =>
+  `${n.gnoweb}/${n.realm.replace(/^gno\.land\//, "")}${sub ? ":" + sub : ""}`;
