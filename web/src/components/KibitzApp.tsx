@@ -206,13 +206,15 @@ export default function KibitzApp() {
 
   // Follow the wallet: switching accounts in Adena (or locking it) must not
   // leave the app betting as the previous account.
+  // Adena can answer late after a reload, so keep asking (no popup: this
+  // only reads a connection the player already approved).
   useEffect(() => {
-    if (!addr) return;
+    if (!walletFound) return;
     const t = setInterval(() => {
       existing().then((a) => setAddr((cur) => (a && a !== cur ? a : cur))).catch(() => {});
     }, 2000);
     return () => clearInterval(t);
-  }, [addr]);
+  }, [walletFound]);
 
   useEffect(() => {
     if (!addr) return;
