@@ -5,7 +5,7 @@
 // reads the same schedule and goes live on each game when it starts; until
 // then the board plays famous replays.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Game } from "@/lib/chain";
 import { fetchSchedule, lastName, sameLabel, type Match } from "@/lib/schedule";
 
@@ -65,104 +65,91 @@ function calendarUrl(m: Match): string {
   return `https://calendar.google.com/calendar/render?${q}`;
 }
 
-const matchup = (m: Match) => (m.white && m.black ? `${lastName(m.white)} vs ${lastName(m.black)}` : m.players ? `${m.event} (with ${m.players})` : m.event);
+/** Order in the strip: on chain now, then about to get markets, then
+ *  featured, then the rest by start time. */
+function rank(m: Match, now: number, onChain: boolean): number {
+  if (onChain) return 0;
+  if (m.markets && m.startsAt <= now) return 1;
+  if (m.featured) return 2;
+  return 3;
+}
 
+/** "Live & upcoming" as one compact, sideways-scrolling strip, so the
+ *  board stays fully on screen when someone lands. */
 export function ScheduleBanner({ games, gameId, onPick }: { games: Game[]; gameId: number | null; onPick: (id: number) => void }) {
   const list = useSchedule();
   const now = useNow();
+  const strip = useRef<HTMLDivElement>(null);
   if (!list?.length) return null;
-  const star = list.find((m) => m.featured && m.startsAt > now);
+  const chainGame = (m: Match) => (m.label ? games.find((g) => g.mode === "live" && g.status === "live" && sameLabel(g.label, m.label!)) : undefined);
+  const items = list
+    .map((m) => ({ m, game: chainGame(m) }))
+    .sort((a, b) => rank(a.m, now, !!a.game) - rank(b.m, now, !!b.game) || a.m.startsAt - b.m.startsAt);
+  const scroll = (dir: number) => strip.current?.scrollBy({ left: dir * strip.current.clientWidth * 0.8, behavior: "smooth" });
   return (
-    <section className="glass rounded-2xl p-3 sm:p-4">
-      {star && (
-        <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-gradient-to-r from-gold/20 to-gold/5 px-3 py-2 ring-1 ring-gold/40">
-          <span className="text-[10px] font-black uppercase tracking-[0.2em] text-gold">★ Don&apos;t miss</span>
-          <span className="text-sm font-semibold text-white">{matchup(star)}</span>
-          <span className="text-xs text-white/55">{star.featured} · {when(star.startsAt)} ({startsIn(star.startsAt - now)})</span>
-          <a href={calendarUrl(star)} target="_blank" rel="noreferrer" className="ml-auto rounded-full bg-gold px-3 py-1 text-xs font-black text-black hover:brightness-110">
-            Add to calendar
-          </a>
-        </div>
-      )}
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-1">
-        <h2 className="text-[10px] font-bold uppercase tracking-[0.22em] text-white/55">
-          Real games, live on Kibitz
-        </h2>
-        <p className="text-[11px] text-white/40">
-          Board 1 of top classical events, from Lichess. ★ marks the big ones. Kibitz opens markets on the featured games and one other at a time; famous replays fill the gaps.
-        </p>
+    <section className="glass relative flex items-stretch gap-2 rounded-2xl p-1.5">
+      <div className="hidden shrink-0 flex-col justify-center px-2.5 sm:flex"
+        title="Board 1 of top classical events, from Lichess. ★ marks the big ones. Kibitz opens markets on featured games and one other at a time; famous replays fill the gaps.">
+        <span className="text-[10px] font-bold uppercase leading-tight tracking-[0.2em] text-white/55">Real<br />games</span>
+        <span className="mt-0.5 text-[10px] text-white/30">ⓘ</span>
       </div>
-      <div className="mt-3 flex snap-x gap-2.5 overflow-x-auto pb-1 [scrollbar-width:thin] xl:grid xl:grid-cols-5 xl:overflow-visible">
-        {list.map((m) => (
-          <MatchCard key={m.roundId} m={m} now={now}
-            game={m.label ? games.find((g) => g.mode === "live" && sameLabel(g.label, m.label!)) : undefined}
-            gameId={gameId} onPick={onPick} />
+      <button onClick={() => scroll(-1)} aria-label="Scroll left" className="hidden shrink-0 rounded-lg px-1.5 text-white/40 hover:bg-white/5 hover:text-white lg:block">‹</button>
+      <div ref={strip} className="flex min-w-0 flex-1 snap-x gap-1.5 overflow-x-auto [mask-image:linear-gradient(to_right,transparent,black_12px,black_calc(100%-24px),transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {items.map(({ m, game }) => (
+          <MatchChip key={m.roundId} m={m} now={now} game={game} gameId={gameId} onPick={onPick} />
         ))}
       </div>
+      <button onClick={() => scroll(1)} aria-label="Scroll right" className="hidden shrink-0 rounded-lg px-1.5 text-white/40 hover:bg-white/5 hover:text-white lg:block">›</button>
     </section>
   );
 }
 
-function MatchCard({ m, now, game, gameId, onPick }: {
+function MatchChip({ m, now, game, gameId, onPick }: {
   m: Match; now: number; game?: Game; gameId: number | null; onPick: (id: number) => void;
 }) {
-  const onChain = game?.status === "live";
+  const onChain = !!game;
   const watching = game && game.id === gameId;
   const started = m.live || m.startsAt <= now;
+  const players = m.white && m.black ? (
+    <>
+      {lastName(m.white)}{m.whiteElo ? <span className="ml-0.5 font-mono text-[9px] text-white/35">{m.whiteElo}</span> : null}
+      <span className="mx-1 font-normal text-white/35">vs</span>
+      {lastName(m.black)}{m.blackElo ? <span className="ml-0.5 font-mono text-[9px] text-white/35">{m.blackElo}</span> : null}
+    </>
+  ) : <span className="text-white/55">Pairings soon</span>;
+  const status = onChain ? (
+    <span className="flex items-center gap-1 text-rose-300"><span className="live-dot h-1.5 w-1.5 rounded-full bg-rose-400" />Live</span>
+  ) : started ? (
+    <span className={m.markets ? "flex items-center gap-1 text-gold/90" : "text-white/40"}>
+      {m.markets && <span className="live-dot h-1.5 w-1.5 rounded-full bg-gold" />}{m.markets ? "Starting" : "Playing"}
+    </span>
+  ) : (
+    <span className="text-white/45" title={when(m.startsAt)}>{startsIn(m.startsAt - now)}</span>
+  );
+  const action = onChain ? (
+    watching ? <span className="text-[10px] font-semibold text-rose-200/80">on your board</span>
+      : <button onClick={() => onPick(game.id)} className="rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-black text-white hover:brightness-110">Bet →</button>
+  ) : m.featured && !started ? (
+    <a href={calendarUrl(m)} target="_blank" rel="noreferrer" className="rounded-full bg-gold px-2 py-0.5 text-[10px] font-black text-black hover:brightness-110" title="Add to Google Calendar">+ Calendar</a>
+  ) : (
+    <a href={m.url} target="_blank" rel="noreferrer" className="text-[10px] text-white/35 hover:text-white/75" title={m.markets ? "On Lichess" : "Watch on Lichess (no markets on Kibitz)"}>
+      {m.markets ? "Lichess ↗" : "watch ↗"}
+    </a>
+  );
   return (
-    <div className={`flex min-w-[220px] snap-start flex-col justify-between rounded-xl px-3 py-2.5 ring-1 xl:min-w-0
-      ${!m.markets && !onChain ? "opacity-70 " : ""}${onChain ? "bg-rose-500/10 ring-rose-400/40" : m.featured ? "bg-gradient-to-b from-gold/15 to-gold/[0.03] ring-gold/50" : "bg-white/[0.03] ring-white/10"}`}>
-      <div>
-        {m.featured && <div className="mb-1 text-[10px] font-black uppercase tracking-[0.18em] text-gold">★ {m.featured}</div>}
-        <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-[0.18em]">
-          {onChain ? (
-            <span className="flex items-center gap-1.5 text-rose-300"><span className="live-dot h-1.5 w-1.5 rounded-full bg-rose-400" />Live</span>
-          ) : started ? (
-            <span className="flex items-center gap-1.5 text-gold/90"><span className="live-dot h-1.5 w-1.5 rounded-full bg-gold" />Starting</span>
-          ) : (
-            <span className="text-white/45">{startsIn(m.startsAt - now)}</span>
-          )}
-          <span className="truncate normal-case tracking-normal font-semibold text-white/35">{started ? m.round : when(m.startsAt)}</span>
-        </div>
-        <div className="mt-1.5 truncate text-sm font-semibold text-white/90">
-          {m.white && m.black ? (
-            <>
-              {lastName(m.white)}{m.whiteElo ? <span className="ml-1 font-mono text-[10px] text-white/35">{m.whiteElo}</span> : null}
-              <span className="mx-1 font-normal text-white/35">vs</span>
-              {lastName(m.black)}{m.blackElo ? <span className="ml-1 font-mono text-[10px] text-white/35">{m.blackElo}</span> : null}
-            </>
-          ) : (
-            <span className="text-white/60">Pairings soon</span>
-          )}
-        </div>
-        <div className="truncate text-[11px] text-white/40" title={`${m.event} · ${m.round}`}>
-          {m.event}{started ? "" : ` · ${m.round}`}
-        </div>
-        {!m.white && m.players && <div className="truncate text-[11px] text-white/30">with {m.players}</div>}
+    <div title={`${m.event} · ${m.round}${m.players && !m.white ? ` · with ${m.players}` : ""} · ${when(m.startsAt)}${m.markets ? "" : " · watch only, no markets"}`}
+      className={`flex w-[214px] shrink-0 snap-start flex-col justify-center rounded-xl px-2.5 py-1.5 ring-1
+      ${onChain ? "bg-rose-500/10 ring-rose-400/40" : m.featured ? "bg-gradient-to-b from-gold/15 to-gold/[0.03] ring-gold/50" : "bg-white/[0.03] ring-white/10"}
+      ${!m.markets && !onChain ? "opacity-60" : ""}`}>
+      <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-[0.14em]">
+        <span className="flex min-w-0 items-center gap-1.5">
+          {status}
+          {m.featured && <span className="truncate text-gold">★ {m.featured}</span>}
+        </span>
+        {action}
       </div>
-      <div className="mt-2">
-        {onChain ? (
-          watching ? (
-            <span className="text-xs font-semibold text-rose-200/80">On your board now</span>
-          ) : (
-            <button onClick={() => onPick(game.id)} className="rounded-full bg-rose-500 px-3 py-1 text-xs font-black text-white hover:brightness-110">
-              Bet on it →
-            </button>
-          )
-        ) : started && m.markets ? (
-          <span className="text-[11px] text-white/45">Markets open in a minute or two</span>
-        ) : started ? (
-          <a href={m.url} target="_blank" rel="noreferrer" className="text-[11px] text-white/45 hover:text-white/75">Watch on Lichess ↗ <span className="text-white/30">· no markets</span></a>
-        ) : (
-          <span className="flex items-center gap-3">
-            {m.featured && (
-              <a href={calendarUrl(m)} target="_blank" rel="noreferrer" className="text-[11px] font-semibold text-gold hover:text-gold-soft">+ Calendar</a>
-            )}
-            <a href={m.url} target="_blank" rel="noreferrer" className="text-[11px] text-white/40 hover:text-white/75">On Lichess ↗</a>
-            {!m.markets && <span className="text-[11px] text-white/30">watch only</span>}
-          </span>
-        )}
-      </div>
+      <div className="mt-0.5 truncate text-[13px] font-semibold text-white/90">{players}</div>
+      <div className="truncate text-[10px] text-white/40">{m.event}</div>
     </div>
   );
 }
