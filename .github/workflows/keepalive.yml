@@ -1,5 +1,5 @@
 # Render's free tier sleeps a web service after ~15 min without traffic,
-# which would stop the relayer. Ping its health endpoint every 10 minutes.
+# which would stop the relayers. Ping their health endpoints every 10 minutes.
 name: keep relayer awake
 on:
   schedule:
@@ -9,5 +9,11 @@ jobs:
   ping:
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    strategy:
+      fail-fast: false
+      matrix:
+        url:
+          - https://kibitz-relayer.onrender.com/health # testnet (onyx-1)
+          - https://kibitz-relayer-mainnet.onrender.com/health # mainnet (gnoland-1)
     steps:
-      - run: curl -fsS -m 90 -o /dev/null -w "%{http_code}\n" https://kibitz-relayer.onrender.com/health
+      - run: curl -fsS -m 90 -o /dev/null -w "%{http_code}\n" ${{ matrix.url }}
