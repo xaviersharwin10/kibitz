@@ -138,8 +138,13 @@ export default function KibitzApp() {
 
   const loadWallet = useCallback(async (a: string) => {
     const [b, c] = await Promise.all([api.balance(a), api.claimable(a)]);
+    // Tell a refund (nobody called the move, or a voided market) from a win.
+    const withKind = await Promise.all(c.map(async (x) => {
+      const m = await api.market(x.market).catch(() => null);
+      return { ...x, refund: !!m && (m.refund || m.status === "voided") };
+    }));
     setBalance(b);
-    setClaims(c);
+    setClaims(withKind);
   }, []);
 
   useEffect(() => {
@@ -439,11 +444,14 @@ export default function KibitzApp() {
             <aside className="order-2 space-y-4 xl:order-3">
               {addr && claims.length > 0 && (
                 <div className="glow-pulse fade-up rounded-2xl bg-gradient-to-br from-gold/25 to-gold/5 p-4 ring-1 ring-gold/50">
-                  <div className="font-display text-xl italic text-gold-soft">You won! 🏆</div>
+                  {/* A refund (nobody called the move, or a voided market) is not a win. */}
+                  <div className="font-display text-xl italic text-gold-soft">
+                    {claims.every((c) => c.refund) ? "Your stake is back" : "You won! 🏆"}
+                  </div>
                   <ul className="mt-2 space-y-2">
                     {claims.map((c) => (
                       <li key={c.market} className="flex items-center justify-between gap-3">
-                        <span className="text-sm text-white/80">Market #{c.market}: <b className="font-mono text-white">{gnot(c.amount, 4)} GNOT</b></span>
+                        <span className="text-sm text-white/80">Market #{c.market}: <b className="font-mono text-white">{gnot(c.amount, 4)} GNOT</b>{c.refund && <span className="text-white/50"> refund</span>}</span>
                         <button disabled={busy} onClick={() => onClaim(c.market)}
                           className="rounded-lg bg-gold px-3 py-1.5 text-sm font-black text-black transition enabled:hover:brightness-110 disabled:opacity-40">
                           Claim

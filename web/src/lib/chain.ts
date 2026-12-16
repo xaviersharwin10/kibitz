@@ -34,7 +34,7 @@ export type Market = {
 export type Leaderboard = {
   players: { addr: string; name: string; pnl: number; staked: number; bets: number; wins: number }[];
 };
-export type Claimable = { market: number; amount: number };
+export type Claimable = { market: number; amount: number; refund?: boolean };
 
 function b64(s: string) {
   return btoa(String.fromCharCode(...new TextEncoder().encode(s)));
