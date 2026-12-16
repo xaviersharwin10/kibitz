@@ -297,6 +297,21 @@ export default function KibitzApp() {
     }
   }
 
+  async function onSetName(name: string) {
+    if (!addr) return;
+    setBusy(true);
+    try {
+      await callRealm(addr, "SetName", [name]);
+      flash("ok", `You're on the board as ${name}`);
+      setBoard(await api.leaderboard());
+    } catch (e) {
+      flash("err", (e as Error).message);
+      throw e;
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function pickGame(id: number) {
     follow.current = false;
     switchGame(id);
@@ -508,7 +523,7 @@ export default function KibitzApp() {
                 </div>
               )}
 
-              {board && <LeaderTable lb={board} me={addr} />}
+              {board && <LeaderTable lb={board} me={addr} busy={busy} onSetName={onSetName} />}
             </aside>
           </div>
         )}
