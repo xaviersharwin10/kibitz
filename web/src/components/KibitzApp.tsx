@@ -57,6 +57,8 @@ export default function KibitzApp() {
   const [walletFound, setWalletFound] = useState(false);
   const [balance, setBalance] = useState<number | null>(null);
   const [claims, setClaims] = useState<Claimable[]>([]);
+  const owed = useRef<Claimable[]>([]); // claims at the last wallet poll
+  const claimedHere = useRef(new Set<number>()); // markets claimed with the button
   const [pick, setPick] = useState<number | null>(null);
   const [hovered, setHovered] = useState<number | null>(null);
   const [amount, setAmount] = useState(1);
@@ -143,6 +145,15 @@ export default function KibitzApp() {
       const m = await api.market(x.market).catch(() => null);
       return { ...x, refund: !!m && (m.refund || m.status === "voided") };
     }));
+    // A payout the relayer sent (no Claim from us): say so when it lands.
+    const before = owed.current;
+    const gone = before.filter((x) => !withKind.some((y) => y.market === x.market) && !claimedHere.current.has(x.market));
+    if (before.length && gone.length) {
+      const sum = gone.reduce((t, x) => t + x.amount, 0);
+      setToast({ kind: "ok", text: `+${gnot(sum, 4)} GNOT paid to your wallet` });
+      setTimeout(() => setToast(null), 6000);
+    }
+    owed.current = withKind;
     setBalance(b);
     setClaims(withKind);
   }, []);
@@ -275,6 +286,7 @@ export default function KibitzApp() {
     if (!addr) return;
     setBusy(true);
     try {
+      claimedHere.current.add(id);
       await callRealm(addr, "Claim", [String(id)]);
       flash("ok", "Winnings claimed. Sent to your wallet.");
       await loadWallet(addr);
@@ -427,6 +439,9 @@ export default function KibitzApp() {
                   captured={mat.byWhite} plus={Math.max(0, mat.diff)} />
                 <div className="flex flex-wrap items-center justify-between gap-3 px-1 text-xs text-white/45">
                   <span>
+                    {game.mode === "replay"
+                      ? <b className="mr-1 rounded bg-sky-500/15 px-1.5 py-0.5 font-semibold text-sky-300 ring-1 ring-sky-400/30" title="Moves come from the real game's record, at their real think times, sped up">↺ Replay of a past game</b>
+                      : <b className="mr-1 rounded bg-rose-500/15 px-1.5 py-0.5 font-semibold text-rose-300 ring-1 ring-rose-400/30">● Live from Lichess</b>}{" "}
                     {cleanLabel(game.label)} · move {moveNumber(game.ply)}
                     {game.lastSan && <> · last <b className="text-white/75">{game.lastSan}</b></>}
                   </span>
@@ -448,13 +463,14 @@ export default function KibitzApp() {
                   <div className="font-display text-xl italic text-gold-soft">
                     {claims.every((c) => c.refund) ? "Your stake is back" : "You won! 🏆"}
                   </div>
+                  <p className="mt-1 text-xs text-white/60">Paying out to your wallet automatically, usually within a minute. Or claim it now.</p>
                   <ul className="mt-2 space-y-2">
                     {claims.map((c) => (
                       <li key={c.market} className="flex items-center justify-between gap-3">
                         <span className="text-sm text-white/80">Market #{c.market}: <b className="font-mono text-white">{gnot(c.amount, 4)} GNOT</b>{c.refund && <span className="text-white/50"> refund</span>}</span>
                         <button disabled={busy} onClick={() => onClaim(c.market)}
                           className="rounded-lg bg-gold px-3 py-1.5 text-sm font-black text-black transition enabled:hover:brightness-110 disabled:opacity-40">
-                          Claim
+                          Claim now
                         </button>
                       </li>
                     ))}
@@ -473,6 +489,7 @@ export default function KibitzApp() {
                   addr={addr} walletFound={walletFound} busy={busy}
                   myCall={calls[market.id]} myStake={myStake}
                   onConnect={onConnect} onBet={onBet} onFreeCall={onFreeCall}
+                  watchOnly={game.mode === "replay" && params?.replayBets === false}
                 />
                 </div>
               ) : game.markets.length > 0 ? (
@@ -552,11 +569,15 @@ function Header({ addr, balance, walletFound, onConnect, streak, made, wins, liv
             <div className="hidden text-[10px] uppercase tracking-[0.22em] text-white/40 sm:block">call the next move</div>
           </div>
         </div>
-        {live && (
-          <span className="ml-2 hidden items-center gap-1.5 rounded-full bg-rose-500/15 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-rose-300 ring-1 ring-rose-400/30 sm:flex">
-            <span className="live-dot h-1.5 w-1.5 rounded-full bg-rose-400" /> {mode === "replay" ? "Replay on air" : "Live"}
+        {live && (mode === "replay" ? (
+          <span className="ml-2 hidden items-center gap-1.5 rounded-full bg-sky-500/15 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-sky-300 ring-1 ring-sky-400/30 sm:flex" title="A past game, re-run move by move">
+            ↺ Replay
           </span>
-        )}
+        ) : (
+          <span className="ml-2 hidden items-center gap-1.5 rounded-full bg-rose-500/15 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-rose-300 ring-1 ring-rose-400/30 sm:flex" title="A game being played right now">
+            <span className="live-dot h-1.5 w-1.5 rounded-full bg-rose-400" /> Live now
+          </span>
+        ))}
         <div className="ml-auto flex items-center gap-2">
           {made > 0 && (
             <span className="hidden items-center gap-2 rounded-full bg-white/5 px-3 py-1.5 text-xs font-semibold ring-1 ring-white/10 sm:flex" title="Your calls on this device">
@@ -595,7 +616,9 @@ function GameTabs({ games, gameId, onPick, vertical, activity }: {
             className={`shrink-0 rounded-xl px-4 py-2.5 text-left transition ${active ? "bg-white/[0.08] ring-1 ring-gold/50" : "bg-white/[0.02] ring-1 ring-white/5 hover:bg-white/[0.05]"}`}>
             <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.18em]">
               {g.status === "live" ? (
-                <span className="flex items-center gap-1.5 text-rose-300"><span className="live-dot h-1.5 w-1.5 rounded-full bg-rose-400" />{g.mode === "replay" ? "Replay" : "Live"}</span>
+                g.mode === "replay"
+                  ? <span className="text-sky-300">↺ Replay</span>
+                  : <span className="flex items-center gap-1.5 text-rose-300"><span className="live-dot h-1.5 w-1.5 rounded-full bg-rose-400" />Live now</span>
               ) : (
                 <span className="text-white/35">Final · {g.result || "ended"}</span>
               )}

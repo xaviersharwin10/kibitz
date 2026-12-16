@@ -20,7 +20,7 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { call, callBatch, chainNow, listKeys, qjson, resolveGas, TxError } from "./chain.ts";
+import { call, callBatch, chainNow, listKeys, payoutGas, qjson, resolveGas, TxError } from "./chain.ts";
 import { config } from "./config.ts";
 import { Engine } from "./engine.ts";
 import { LiveSource, ReplaySource, type MoveSource } from "./sources.ts";
@@ -102,11 +102,27 @@ async function resolveDue(): Promise<number> {
         log(`resolve #${id} failed: ${(e as Error).message}`);
       }
     }
+    // Pay winners (and refunds) straight to their wallets, so nobody has
+    // to come back and claim. Claim stays as the fallback.
+    for (const id of await qjson<number[]>("UnpaidJSON()")) {
+      try {
+        for (;;) {
+          const r = await call(config.keys.relayer, "Payout", [id, PAYOUT_BATCH], { gas: payoutGas(PAYOUT_BATCH) });
+          const paid = Number(r.data.match(/^(\d+)/)?.[1] ?? 0);
+          if (paid) log(`paid out market #${id} to ${paid} bettor(s)`);
+          if (paid < PAYOUT_BATCH) break;
+        }
+      } catch (e) {
+        log(`payout #${id} failed: ${(e as Error).message}`);
+      }
+    }
   } finally {
     resolving = false;
   }
   return n;
 }
+
+const PAYOUT_BATCH = 25;
 
 // ---- the game loop -----------------------------------------------------------
 

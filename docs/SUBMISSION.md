@@ -19,7 +19,7 @@ Kibitz turns each move of a grandmaster chess game into a tiny parimutuel market
 ## Links
 
 - Web app: https://kibitz-tau.vercel.app
-- Play in gnoweb, no frontend needed: https://onyx.testnets.gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/v2
+- Play in gnoweb, no frontend needed: https://onyx.testnets.gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/v3
 - Code: https://github.com/xaviersharwin10/kibitz
 - Demo video: TODO
 
@@ -43,7 +43,7 @@ Kibitz turns each move of a grandmaster chess game into a tiny parimutuel market
 - People only: there is no house and there are no bots. The relayer and admin keys are barred from betting by the realm, so every pool is other players' money.
 
 **The Gno component.**
-- `r/…/kibitz/v2` is the realm. It holds games, markets, bets, disputes, pull-based claims, the leaderboard, a public audit log of every privileged action, and `Render()` pages with an SVG board, odds bars and Bet links.
+- `r/…/kibitz/v3` is the realm. It holds games, markets, bets, disputes, automatic payouts (with Claim as a fallback), the leaderboard, a public audit log of every privileged action, and `Render()` pages with an SVG board, odds bars and Bet links.
 - `p/…/kibitz/chess` is a FIDE-rules move validator, vendored and updated from GnoChess, with tests that replay 991 plies of real World Championship games.
 - `p/…/kibitz/pool` is generic parimutuel math: integer-only, 128-bit mulDiv, and a dust counter, so the payouts plus dust always equal the pool. It is reusable by any realm.
 - `p/…/kibitz/svg` renders a FEN as an SVG board, plus odds bars.

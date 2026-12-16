@@ -21,8 +21,8 @@ export const NETWORKS = {
       "https://gno.rpc.testnet.cumulo.me", // Cumulo
     ],
     chainId: "onyx-1",
-    // v2: the people-only realm (v1 at .../kibitz had the betting bots).
-    realm: "gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/v2",
+    // v3: automatic payouts (v2 needed a Claim; v1 at .../kibitz had betting bots).
+    realm: "gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/v3",
   },
 } as const;
 

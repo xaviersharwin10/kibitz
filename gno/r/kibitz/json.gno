@@ -41,6 +41,7 @@ func arr(items []string) string { return "[" + strings.Join(items, ",") + "]" }
 // ParamsJSON returns the realm parameters and roles.
 func ParamsJSON() string {
 	return obj().str("admin", admin.String()).str("relayer", relayer.String()).raw("paused", bstr(paused)).
+		raw("replayBets", bstr(replayBets)).
 		num("betWindowSec", params.BetWindowSec).num("disputeWindowSec", params.DisputeWindowSec).
 		num("minBet", params.MinBet).num("maxBet", params.MaxBet).num("disputeBond", params.DisputeBond).
 		num("defaultStartPly", int64(params.DefaultStartPly)).num("feeBps", params.FeeBps).
@@ -140,6 +141,21 @@ func ResolvableJSON() string {
 		n++
 		m := v.(*Market)
 		if m.Status == StatusReported && t >= m.DisputeUntil {
+			items = append(items, itoa(m.ID))
+		}
+		return n >= 300
+	})
+	return arr(items)
+}
+
+// UnpaidJSON lists settled markets (among the newest 300) that still owe
+// someone a payout, for whoever wants to call Payout.
+func UnpaidJSON() string {
+	var items []string
+	n := 0
+	markets.ReverseIterate("", "", func(_ string, v any) bool {
+		n++
+		if m := v.(*Market); m.unpaid() {
 			items = append(items, itoa(m.ID))
 		}
 		return n >= 300

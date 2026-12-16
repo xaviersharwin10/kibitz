@@ -132,6 +132,7 @@ type Market struct {
 	Refund       bool    // settled as a full refund (nobody on winner, or voided)
 	Distributed  int64   // sum of payouts assigned
 	Paid         int64   // sum of payouts claimed
+	PayCursor    int     // Payout has handled Stakes[:PayCursor]
 	Dust         int64
 	VoidReason   string
 	ResolvedAt   int64
@@ -150,6 +151,10 @@ var (
 	admin   address
 	relayer address
 	paused  bool
+	// replayBets lets people bet on replayed games. On for testnets (so the
+	// app is playable any time); the admin turns it off on mainnet, where
+	// real money only goes on live games.
+	replayBets = true
 	params  = Params{
 		BetWindowSec:     30,
 		DisputeWindowSec: 600,

@@ -59,6 +59,8 @@ type Props = {
   onConnect: () => void;
   onBet: () => void;
   onFreeCall: () => void;
+  /** Real-money bets are off for this game (a replay on mainnet): free calls only. */
+  watchOnly?: boolean;
 };
 
 export function CallPanel(p: Props) {
@@ -182,6 +184,7 @@ export function CallPanel(p: Props) {
 function BetSlip(p: Props) {
   const m = p.market;
   const san = p.pick != null ? (p.pick === m.outcomes.length - 1 ? "something else" : m.outcomes[p.pick].san) : "";
+  const canBet = !!p.addr && !p.watchOnly;
   const win = p.pick != null ? p.amount * p.multiplier(p.pick) : 0;
   return (
     <div className="mt-5 space-y-3 border-t border-white/8 pt-4">
@@ -191,7 +194,7 @@ function BetSlip(p: Props) {
         </div>
       ) : (
         <>
-          {p.addr && (
+          {canBet && (
             <div className="flex items-center gap-2">
               {AMOUNTS.map((a) => (
                 <button key={a} onClick={() => p.setAmount(a)}
@@ -202,7 +205,7 @@ function BetSlip(p: Props) {
               <span className="pl-1 text-xs text-white/40">GNOT</span>
             </div>
           )}
-          {p.addr ? (
+          {canBet ? (
             <button disabled={p.busy} onClick={p.onBet}
               className="group relative w-full overflow-hidden rounded-xl bg-gradient-to-b from-[#ffd877] to-[#e8a92a] py-3.5 text-black shadow-[0_10px_30px_-10px_rgba(245,196,81,0.8)] transition enabled:hover:brightness-110 enabled:active:scale-[0.99] disabled:opacity-50">
               <span className="relative z-10 block text-base font-black tracking-tight">
@@ -226,13 +229,19 @@ function BetSlip(p: Props) {
                   <span className="absolute inset-0 shimmer opacity-60" />
                 </button>
               )}
-              <button onClick={p.onConnect}
-                className="w-full rounded-xl bg-white/5 py-2.5 text-sm font-semibold text-white/85 ring-1 ring-white/10 transition hover:bg-white/10">
-                {p.walletFound ? "Connect Adena" : "Connect a wallet"} to put GNOT on it
-              </button>
+              {p.watchOnly ? (
+                <p className="text-center text-xs text-white/50">
+                  Replays are free to play here. Real GNOT goes on <b className="text-white/75">live games</b> only.
+                </p>
+              ) : (
+                <button onClick={p.onConnect}
+                  className="w-full rounded-xl bg-white/5 py-2.5 text-sm font-semibold text-white/85 ring-1 ring-white/10 transition hover:bg-white/10">
+                  {p.walletFound ? "Connect Adena" : "Connect a wallet"} to put GNOT on it
+                </button>
+              )}
             </>
           )}
-          {p.addr && (
+          {canBet && (
             <button onClick={p.onFreeCall} className="w-full text-center text-xs text-white/40 underline-offset-2 hover:text-white/70 hover:underline">
               or just call it for free
             </button>
@@ -279,7 +288,7 @@ function StatusLine(p: Props) {
     case "disputed":
       return <>Disputed: under review</>;
     case "resolved":
-      return <>Settled. Winners can claim.</>;
+      return <>Settled. Winners are paid automatically.</>;
     case "voided":
       return <>{m.voidReason}. Every stake is refunded.</>;
   }

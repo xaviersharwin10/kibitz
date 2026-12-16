@@ -109,6 +109,11 @@ export function resolveGas(bettors: number): number {
   return 25_000_000 + bettors * 4_000_000;
 }
 
+/** Payout sends one bank transfer per bettor paid. */
+export function payoutGas(bettors: number): number {
+  return 20_000_000 + bettors * 3_000_000;
+}
+
 const queues = new Map<string, Promise<unknown>>();
 
 /** Calls a realm function as keyName. Serialized per key, retried on transient errors. */

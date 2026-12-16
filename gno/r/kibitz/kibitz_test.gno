@@ -27,6 +27,7 @@ func reset(t *testing.T) {
 	lastGameID, lastMarketID, auditSeq = 0, 0, 0
 	totalDust, forfeitedBonds = 0, 0
 	paused = false
+	replayBets = true
 	params = Params{BetWindowSec: 60, DisputeWindowSec: 600, MinBet: 100_000, MaxBet: 10_000_000,
 		DisputeBond: 1_000_000, DefaultStartPly: 16, FeeBps: 0}
 	relayer = admin
@@ -476,4 +477,78 @@ func TestHelpers(t *testing.T) {
 	if clean("  a|b`c[d]\ne  ", 100) != "abcd e" {
 		t.Fatalf("clean: %q", clean("  a|b`c[d]\ne  ", 100))
 	}
+}
+
+func TestPayoutPaysEveryoneOnce(t *testing.T) {
+	reset(t)
+	g := newGame(t)
+	m := open1(t, g)
+	placeBet(alice, m.ID, 0, 3_000_000, t0+5) // e4, wins
+	placeBet(bob, m.ID, 1, 1_000_000, t0+6)   // d4, loses
+	placeBet(dave, m.ID, 0, 1_000_000, t0+7)  // e4, wins
+	mustPanic(t, "not settled", func() { payout(m.ID, 0) })
+	reportMove(relay, g.ID, 1, "e2e4", "e4", 0, t0+61)
+	resolveMarket(m.ID, t0+61+600)
+	if !m.unpaid() {
+		t.Fatal("resolved market with winners should be unpaid")
+	}
+
+	// Dave claims by hand first; Payout must skip him.
+	if got := claim(dave, m.ID); got != 1_250_000 {
+		t.Fatalf("dave claim %d", got)
+	}
+	ps := payout(m.ID, 1) // batch of one: alice, bob (lost) is skipped
+	if len(ps) != 1 || ps[0].To != alice || ps[0].Amount != 3_750_000 {
+		t.Fatalf("payments %+v", ps)
+	}
+	if m.unpaid() || m.Paid != m.Distributed {
+		t.Fatalf("paid %d distributed %d", m.Paid, m.Distributed)
+	}
+	if ps := payout(m.ID, 0); len(ps) != 0 {
+		t.Fatalf("second payout paid again: %+v", ps)
+	}
+	mustPanic(t, "already claimed", func() { claim(alice, m.ID) })
+	if !strings.Contains(UnpaidJSON(), "[]") {
+		t.Fatalf("UnpaidJSON %s", UnpaidJSON())
+	}
+}
+
+func TestPayoutBatchesAndRefunds(t *testing.T) {
+	reset(t)
+	g := newGame(t)
+	m := open1(t, g)
+	placeBet(alice, m.ID, 0, 1_000_000, t0+5)
+	placeBet(bob, m.ID, 1, 2_000_000, t0+6)
+	placeBet(carol, m.ID, 2, 3_000_000, t0+7)
+	reportMove(relay, g.ID, 1, "e2e4", "e4", 0, t0+10) // before close: voided, all refunded
+	if m.Status != StatusVoided {
+		t.Fatalf("status %s", m.Status)
+	}
+	if UnpaidJSON() != "["+itoa(m.ID)+"]" {
+		t.Fatalf("UnpaidJSON %s", UnpaidJSON())
+	}
+	a, b := payout(m.ID, 2), payout(m.ID, 2)
+	if len(a) != 2 || len(b) != 1 || b[0].To != carol || b[0].Amount != 3_000_000 {
+		t.Fatalf("batches %+v %+v", a, b)
+	}
+	if m.unpaid() {
+		t.Fatal("still unpaid")
+	}
+}
+
+func TestReplayBetsSwitch(t *testing.T) {
+	reset(t)
+	g := newGame(t) // a replay
+	m := open1(t, g)
+	mustPanic(t, "admin", func() { setReplayBets(alice, false, t0) })
+	setReplayBets(admin, false, t0)
+	mustPanic(t, "watch-only", func() { placeBet(alice, m.ID, 0, 1_000_000, t0+5) })
+	if !strings.Contains(ParamsJSON(), `"replayBets":false`) {
+		t.Fatal(ParamsJSON())
+	}
+	live := getGame(createGame(relay, "Live game", "live", "W", "B", 1, 0, t0))
+	lm := open1(t, live)
+	placeBet(alice, lm.ID, 0, 1_000_000, t0+5) // live games still take bets
+	setReplayBets(admin, true, t0)
+	placeBet(alice, m.ID, 0, 1_000_000, t0+5)
 }

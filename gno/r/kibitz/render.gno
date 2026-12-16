@@ -85,7 +85,7 @@ func renderHome() string {
 	b.WriteString("4. If the move is reported before betting closed, the market is **voided and refunded** " +
 		"(nobody can bet after seeing the move on a faster feed).\n")
 	b.WriteString("5. After a " + strconv.FormatInt(params.DisputeWindowSec, 10) + "s dispute window anyone can resolve; " +
-		"winners split the whole pool pro rata (parimutuel, " + strconv.FormatInt(params.FeeBps/100, 10) + "% fee) and claim.\n\n")
+		"winners split the whole pool pro rata (parimutuel, " + strconv.FormatInt(params.FeeBps/100, 10) + "% fee); payouts are sent to winners automatically (or use Claim).\n\n")
 	b.WriteString("Only people bet: there is no house and there are no bots, and the relayer and admin keys " +
 		"are barred from betting because they see each move first. Every pool is other players' stakes.\n\n")
 	b.WriteString("Rounding dust kept in the realm: " + gnot(totalDust) + " · Forfeited dispute bonds: " + gnot(forfeitedBonds))
@@ -203,13 +203,13 @@ func renderMarket(m *Market) string {
 		b.WriteString("- Dispute by `" + d.By.String() + "`: real move was " + d.UCI + " (bond " + gnot(d.Bond) + ", " + state + ")\n")
 	}
 	if m.Status == StatusVoided {
-		b.WriteString("- Voided: " + m.VoidReason + ". Every stake is refundable with Claim.\n")
+		b.WriteString("- Voided: " + m.VoidReason + ". Every stake is refunded automatically (or use Claim).\n")
 	}
 	if m.Status == StatusResolved {
 		if m.Refund {
 			b.WriteString("- Nobody backed the winner: every stake is refunded.\n")
 		}
-		b.WriteString("- Distributed " + gnot(m.Distributed) + ", claimed " + gnot(m.Paid) + ", rounding dust " + gnot(m.Dust) + "\n")
+		b.WriteString("- Distributed " + gnot(m.Distributed) + ", paid out " + gnot(m.Paid) + ", rounding dust " + gnot(m.Dust) + "\n")
 	}
 	if m.Status == StatusResolved || m.Status == StatusVoided {
 		b.WriteString("\n[Claim your payout](" + realmLink + "$help&func=Claim&marketID=" + itoa(m.ID) + ")\n")
@@ -234,7 +234,7 @@ func renderMarket(m *Market) string {
 		if m.Status == StatusResolved || m.Status == StatusVoided {
 			payout = gnot(st.Payout)
 			if st.Claimed {
-				payout += " (claimed)"
+				payout += " (paid)"
 			}
 		}
 		b.WriteString("| " + who(a) + " | " + strings.Join(picks, ", ") + " | " + payout + " |\n")

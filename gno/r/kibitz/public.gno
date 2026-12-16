@@ -61,6 +61,18 @@ func Claim(cur realm, marketID int) int64 {
 	return amount
 }
 
+// Payout sends the winnings (or refunds) of a settled market to up to max
+// bettors who have not been paid yet (max 0 = all). Anyone can call it; each
+// payment goes to its own bettor. Call again until it returns 0.
+func Payout(cur realm, marketID, max int) int {
+	noCoins(cur)
+	ps := payout(marketID, max) // effects first
+	for _, p := range ps {
+		pay(cur, p.To, p.Amount) // then the interactions
+	}
+	return len(ps)
+}
+
 // Resolve settles a reported market after its dispute window. Anyone can call it.
 func Resolve(cur realm, marketID int) {
 	noCoins(cur)
@@ -131,6 +143,12 @@ func SetParams(cur realm, betWindowSec, disputeWindowSec, minBet, maxBet, disput
 func SetPaused(cur realm, v bool) {
 	noCoins(cur)
 	setPaused(caller(cur), v, now())
+}
+
+// SetReplayBets allows or forbids bets on replayed games (off on mainnet).
+func SetReplayBets(cur realm, v bool) {
+	noCoins(cur)
+	setReplayBets(caller(cur), v, now())
 }
 
 func VoidMarket(cur realm, marketID int, reason string) {

@@ -9,7 +9,7 @@ no house and there are no bots, so every pool is other players' money.
 ![Kibitz: a market opens, the move lands, the pool pays out](docs/img/kibitz.gif)
 
 - **Play (web):** <https://kibitz-tau.vercel.app>
-- **Play (gnoweb, no frontend needed):** <https://onyx.testnets.gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/v2>
+- **Play (gnoweb, no frontend needed):** <https://onyx.testnets.gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/v3>
 - **Network:** Gno.land testnet `onyx-1`. Testnet GNOT only.
 
 ## Why per-move markets
@@ -54,7 +54,7 @@ Lichess broadcast (live PGN)          data/captures/*.pgn (replay)
 2. **Bet.** For a fixed window (default 30 s) any player can call `Bet(market, outcome)` with GNOT attached, straight from their wallet. The relayer and admin keys are refused, because they see each move first.
 3. **Report.** When the real move arrives, the relayer calls `ReportMove(game, ply, uci)`. The realm **plays the move with its own chess engine**, refuses it if it is illegal, and updates the position. A report also tells the realm which outcome won.
 4. **Dispute window.** Anyone can dispute a report by posting a bond. The admin decides disputes (see Trust model).
-5. **Resolve and claim.** After the window anyone can call `Resolve`. Winners pull their payout with `Claim`. The realm never loops over sends.
+5. **Resolve and pay out.** After the window anyone can call `Resolve`, which records every payout. Then anyone can call `Payout(market, max)`: it sends up to `max` payouts, each to its own bettor, and remembers where it stopped, so a market is paid in bounded steps. The relayer calls it right after resolving, so winners don't have to do anything. `Claim` stays as a fallback for anyone it hasn't reached.
 
 ### Money
 
@@ -81,7 +81,7 @@ moves; if nobody else bet, you get your stake back.
 | Move legality | **On-chain.** Every candidate and every reported move is checked by the vendored GnoChess engine against the realm's own position. A relayer cannot report an illegal move or open a market on a position that is not the real game state. |
 | Which legal move was played | **Trusted relayer, plus a dispute window.** The relayer could report a legal move that was not played. Anyone can dispute with a bond during the window (default 10 min, 3 min on our onyx deployment for faster replays); in this MVP the **admin** decides disputes. |
 | Front-running | If a move was **played** before the betting window closed, the market is **voided and refunded**: someone might have seen it on a faster feed. `ReportMove` carries the time the relayer first saw the move on the Lichess feed, so a report that arrives late cannot hide an early move. That time is relayer-supplied (a future time counts as "now"), and it is only as early as the broadcast itself, which may be delayed. Replays send no time: their moves are public history. Opening moves (before the start ply) get no market. |
-| Funds | Pull-based claims; checks-effects-interactions on every payout; the bettor count per market is capped (100) so settlement is bounded. |
+| Funds | Payouts are recorded at resolution and sent in bounded batches by `Payout` (callable by anyone, paying only the rightful bettor), with `Claim` as a pull-based fallback; checks-effects-interactions on every payout; the bettor count per market is capped (100) so settlement is bounded. |
 | Who bets | Players only. The relayer and admin keys are refused by the realm, and bets must come directly from a wallet. |
 | Admin powers | Set relayer, params, pause, void a market (refund), decide disputes. Each one is written to a public audit log (`:audit`). |
 
@@ -99,7 +99,7 @@ with bonds, then optimistic resolution where a dispute escalates to a vote.
 
 | Path | What |
 | --- | --- |
-| `gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/v2` | the realm (people only; v1 at `…/kibitz` had betting bots) |
+| `gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/v3` | the realm (automatic payouts; earlier versions: `…/kibitz/v2` needed a manual Claim, `…/kibitz` had betting bots) |
 | `gno.land/p/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/chess` | chess engine (vendored GnoChess + UCI/FEN helpers) |
 | `gno.land/p/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/chess/zobrist` | Zobrist hashing for repetition detection |
 | `gno.land/p/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/pool` | parimutuel math |
@@ -115,7 +115,7 @@ gnoweb pages: `:` (home), `:game/{id}`, `:market/{id}`, `:leaderboard`, `:audit`
 2. Get testnet GNOT at <https://faucet.gno.land> (choose onyx-1).
 3. Open the web app and press **Connect wallet**. It switches Adena to onyx-1, adding the network if needed.
 4. When a market is open, pick a move (tap a card, or drag the piece on the board), choose an amount, and **Bet**. The arrows on the board show the candidate moves. No wallet? A free call still counts towards your streak.
-5. After the move is played and the dispute window passes, use **Claim** to collect your winnings.
+5. After the move is played and the dispute window passes, your winnings (or refund) arrive in your wallet automatically. **Claim** is there as a fallback.
 
 On a phone the board fills the screen and the clock and **Call it** button stay pinned to the bottom:
 
@@ -184,6 +184,18 @@ every playlist PGN replays legally and matches the playlist.
 `node src/relayer.ts live <roundId>`. `scripts/capture.ts` records a
 broadcast's raw stream with timestamps to `data/captures/`. Any of the 13
 captured WCC 2026 games can be replayed with `replay <file.pgn>`.
+
+**Which real games go live.** The showcase picks them itself from Lichess's
+top broadcasts: classical only (no rapid, blitz or Chess960, which end too
+fast or that the on-chain checker can't validate), Lichess's top tier only, and board 1
+only when both players are rated 2600+ (`web/src/lib/schedule.ts`). One real
+game runs at a time; replays fill the gaps.
+
+**Replays and real money.** Replays are for trying Kibitz any time. On
+testnet anyone can bet on them. On mainnet the admin calls
+`SetReplayBets(false)`: the realm then rejects bets on replayed games, and
+the app offers free calls on them instead, so real GNOT only ever goes on
+live games.
 
 **Crash safety.** All progress lives on chain. On restart the relayer finds
 its game on chain (by label, or `--game-id`), reads the ply and open market

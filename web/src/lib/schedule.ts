@@ -7,8 +7,9 @@
 //
 // Like the replay showcase, Kibitz runs one real game at a time: a handful
 // of visitors in one market beat many empty markets. So the schedule takes
-// board 1 of the top classical broadcasts on Lichess and keeps only games
-// that don't overlap, at most five, soonest first.
+// board 1 of the top-tier classical broadcasts on Lichess, keeps games
+// where both players are rated MIN_ELO+, and drops overlaps: at most five,
+// soonest first.
 
 export type Match = {
   /** Lichess broadcast round id (the stream to follow). */
@@ -43,6 +44,10 @@ type RoundGame = { id: string; status?: string; players?: { name: string; rating
 export const SLOT_SEC = 5 * 3600;
 const HORIZON_SEC = 7 * 86400;
 const MAX_MATCHES = 5;
+/** Elite games only: Lichess's top editorial tier, and both players on
+ *  board 1 rated at least this (FIDE classical). */
+const MIN_TIER = 4;
+export const MIN_ELO = 2600;
 
 /** "Sindarov, Javokhir" -> "Sindarov"; "Gukesh D" -> "Gukesh". */
 export const lastName = (n: string) => (n.includes(",") ? n.split(",")[0] : n.split(" ")[0]).trim();
@@ -70,7 +75,7 @@ function eligible(e: TopEntry): boolean {
   return (
     !!e.round?.startsAt &&
     !e.round.finished &&
-    (e.tour.tier ?? 0) >= 3 &&
+    (e.tour.tier ?? 0) >= MIN_TIER &&
     e.tour.info?.fideTC === "standard" &&
     !/freestyle|960|fischer/i.test(e.tour.name)
   );
@@ -110,6 +115,8 @@ export async function fetchSchedule(
     const board = await boardOne(get, r.id).catch(() => null);
     if (m.live && board && board.status && board.status !== "*") continue; // that game is over
     const [w, b] = board?.players ?? [];
+    // Once pairings are out, keep only elite games (an unrated player fails).
+    if (board && w?.name && b?.name && Math.min(w.rating ?? 0, b.rating ?? 0) < MIN_ELO) continue;
     if (board && w?.name && b?.name) {
       Object.assign(m, {
         gameId: board.id, white: w.name, black: b.name, whiteElo: w.rating, blackElo: b.rating,

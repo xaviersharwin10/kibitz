@@ -162,6 +162,9 @@ func placeBet(bettor address, marketID, outcome int, amount int64, now int64) {
 	if m.Status != StatusOpen {
 		panic("kibitz: market is " + m.Status)
 	}
+	if !replayBets && getGame(m.GameID).Mode == "replay" {
+		panic("kibitz: replays are watch-only on this network; bet on a live game")
+	}
 	if now >= m.CloseAt {
 		panic("kibitz: betting closed (window ended)")
 	}
@@ -370,6 +373,53 @@ func claim(bettor address, marketID int) int64 {
 	chain.Emit("Claimed", "market", strconv.Itoa(marketID), "bettor", bettor.String(),
 		"amount", strconv.FormatInt(st.Payout, 10))
 	return st.Payout
+}
+
+// Payment is one transfer Payout owes.
+type Payment struct {
+	To     address
+	Amount int64
+}
+
+// payout marks up to max unpaid winners (or refunds) of a settled market
+// as paid and returns the transfers to make. Anyone may call it, but the
+// money only ever goes to each stake's own bettor, so the relayer can pay
+// everyone right after resolution and nobody has to claim. It walks the
+// stakes from a stored cursor, so repeated calls finish the market in
+// bounded steps; Claim stays available for anyone it has not reached.
+func payout(marketID, max int) []Payment {
+	m := getMarket(marketID)
+	if m.Status != StatusResolved && m.Status != StatusVoided {
+		panic("kibitz: market not settled yet (" + m.Status + ")")
+	}
+	if max <= 0 || max > MaxBettorsPerMarket {
+		max = MaxBettorsPerMarket
+	}
+	var out []Payment
+	for m.PayCursor < len(m.Stakes) && len(out) < max {
+		st := &m.Stakes[m.PayCursor]
+		m.PayCursor++
+		if st.Claimed || st.Payout <= 0 {
+			continue
+		}
+		st.Claimed = true
+		m.Paid += st.Payout
+		out = append(out, Payment{st.Bettor, st.Payout})
+		chain.Emit("Claimed", "market", strconv.Itoa(marketID), "bettor", st.Bettor.String(),
+			"amount", strconv.FormatInt(st.Payout, 10), "auto", "true")
+	}
+	return out
+}
+
+// unpaid reports whether a settled market still owes anyone a payout.
+func (m *Market) unpaid() bool {
+	return (m.Status == StatusResolved || m.Status == StatusVoided) && m.Paid < m.Distributed
+}
+
+func setReplayBets(actor address, v bool, now int64) {
+	assertAdmin(actor)
+	replayBets = v
+	logAudit(actor, now, "SetReplayBets "+strconv.FormatBool(v))
 }
 
 // ---- disputes ----------------------------------------------------------

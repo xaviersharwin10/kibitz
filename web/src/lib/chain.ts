@@ -4,6 +4,7 @@ import { config } from "./config";
 
 export type Params = {
   admin: string; relayer: string; paused: boolean;
+  replayBets?: boolean; // false: replays are free-to-play only (mainnet)
   betWindowSec: number; disputeWindowSec: number;
   minBet: number; maxBet: number; disputeBond: number;
   defaultStartPly: number; feeBps: number; now: number;
