@@ -20,9 +20,11 @@ export function EventCard({ game }: { game: Game }) {
       <div className="checker pointer-events-none absolute inset-0 opacity-[0.05]" />
       <div className="relative">
         <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.22em]">
-          {live ? (
+          {live && game.mode === "replay" ? (
+            <span className="text-sky-300">↺ Replay</span>
+          ) : live ? (
             <span className="flex items-center gap-1.5 text-rose-300">
-              <span className="live-dot h-1.5 w-1.5 rounded-full bg-rose-400" /> {game.mode === "replay" ? "Replay on air" : "Live"}
+              <span className="live-dot h-1.5 w-1.5 rounded-full bg-rose-400" /> Live now
             </span>
           ) : (
             <span className="text-white/40">Final</span>
