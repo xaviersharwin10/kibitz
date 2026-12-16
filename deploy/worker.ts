@@ -8,7 +8,7 @@
 // Secrets, each as an env var or as a secret file /etc/secrets/<NAME>
 // (Render's secret files), never in the image:
 //   KIBITZ_MNEMONIC_RELAYER    required
-//   RELAYER_ARGS               default "--window 30"
+//   RELAYER_ARGS               default "--window 60"
 //   PORT                       set by the host
 //
 // The key is imported into a fresh gnokey keybase on every boot under a
@@ -72,7 +72,7 @@ type Child = {
 };
 
 const children: Child[] = [
-  { name: "relayer", args: ["relayer/src/relayer.ts", "showcase", ...(env.RELAYER_ARGS ?? "--window 30").split(/\s+/).filter(Boolean)] },
+  { name: "relayer", args: ["relayer/src/relayer.ts", "showcase", ...(env.RELAYER_ARGS ?? "--window 60").split(/\s+/).filter(Boolean)] },
 ].map((c) => ({ ...c, restarts: 0, tail: [] }));
 
 let stopping = false;
