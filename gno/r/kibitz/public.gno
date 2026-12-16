@@ -113,6 +113,13 @@ func ReportMove(cur realm, gameID, ply int, uci, san string, playedAt int64) {
 	reportMove(caller(cur), gameID, ply, uci, san, playedAt, now())
 }
 
+// Prune deletes up to max settled, fully paid markets (relayer only; their
+// history stays in the game). Returns how many it deleted.
+func Prune(cur realm, max int) int {
+	noCoins(cur)
+	return pruneSettled(caller(cur), max)
+}
+
 // EndGame finishes a game with its result (1-0, 0-1, 1/2-1/2 or *).
 func EndGame(cur realm, gameID int, result string) {
 	noCoins(cur)

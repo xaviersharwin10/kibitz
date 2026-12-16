@@ -78,9 +78,15 @@ type Game struct {
 	Result     string
 	LastUCI    string
 	LastSAN    string
-	Markets    []int // market ids, in ply order
-	OpenMarket int   // id of the market awaiting this game's next move, or 0
-	CreatedAt  int64
+	OpenMarket int // id of the market awaiting this game's next move, or 0
+	// The two newest markets live in the game itself: Cur (open, or the
+	// last one) and Prev (for the reveal). A market nobody bets on is never
+	// stored anywhere else, so it costs no storage deposit of its own.
+	Cur, Prev *Market
+	Saved     []int  // ids of this game's markets in the saved tree (they took bets)
+	Hist      string // one entry per finished market, see histEntry
+	HistN     int
+	CreatedAt int64
 }
 
 type Outcome struct {
@@ -138,6 +144,8 @@ type Market struct {
 	Distributed    int64   // sum of payouts assigned
 	Paid           int64   // sum of payouts claimed
 	PayCursor      int     // Payout has handled Stakes[:PayCursor]
+	Saved          bool    // in the saved tree (it took a bet or a dispute bond)
+	Final          bool    // settled and written to the game history
 	Dust           int64
 	VoidReason     string
 	ResolvedAt     int64
@@ -171,12 +179,13 @@ var (
 	}
 
 	games avl.Tree // id key -> *Game
-	// Markets are stored in pages of marketPageSize, keyed by page number:
-	// one tree node per page instead of one per market (a tree node costs
-	// about as much storage deposit as a whole market).
-	marketPages avl.Tree // key(page) -> *marketPage
-	players     avl.Tree // address string -> *Player
-	audit       avl.Tree // seq key -> string
+	// Markets that took money (a bet or a dispute bond), until they are
+	// settled and fully paid; then the relayer deletes them (prune), which
+	// releases their storage deposit. History lives on in Game.Hist and in
+	// the chain's events.
+	saved   avl.Tree // key(id) -> *Market
+	players avl.Tree // address string -> *Player
+	audit   avl.Tree // seq key -> string
 
 	lastGameID   int
 	lastMarketID int
@@ -218,39 +227,113 @@ func getGame(id int) *Game {
 	return v.(*Game)
 }
 
-const marketPageSize = 64
+// findMarket looks a market up: saved ones by id, the others in the slots
+// of recent games (an unsaved market is always one of its game's two).
+func findMarket(id int) *Market {
+	if id < 1 || id > lastMarketID {
+		return nil
+	}
+	if v := saved.Get(key(id)); v != nil {
+		return v.(*Market)
+	}
+	var found *Market
+	n := 0
+	games.ReverseIterate("", "", func(_ string, v any) bool {
+		g := v.(*Game)
+		if g.Cur != nil && g.Cur.ID == id {
+			found = g.Cur
+		} else if g.Prev != nil && g.Prev.ID == id {
+			found = g.Prev
+		}
+		n++
+		return found != nil || n >= 50
+	})
+	return found
+}
 
-type marketPage struct{ Ms []*Market }
-
-func hasMarket(id int) bool { return id >= 1 && id <= lastMarketID }
+func hasMarket(id int) bool { return findMarket(id) != nil }
 
 func getMarket(id int) *Market {
-	if !hasMarket(id) {
-		panic("kibitz: market " + strconv.Itoa(id) + " not found")
+	m := findMarket(id)
+	if m == nil {
+		panic("kibitz: market " + strconv.Itoa(id) + " not found (settled markets are kept as game history)")
 	}
-	p := marketPages.Get(key((id - 1) / marketPageSize)).(*marketPage)
-	return p.Ms[(id-1)%marketPageSize]
+	return m
 }
 
-// putMarket stores a new market; ids are sequential from 1.
-func putMarket(m *Market) {
-	k := key((m.ID - 1) / marketPageSize)
-	v := marketPages.Get(k)
-	if v == nil {
-		v = &marketPage{}
-		marketPages.Set(k, v)
-	}
-	p := v.(*marketPage)
-	p.Ms = append(p.Ms, m)
+// HistItem is one finished market, decoded from Game.Hist.
+type HistItem struct {
+	ID, Ply    int
+	SAN        string
+	ReportedAt int64
+	Winner     int
+	Voided     bool
+	Refund     bool
+	Bettors    int
+	Outs       []string // SANs, only for markets that took bets
+	Pools      []int64
 }
 
-// recentMarkets calls f on up to n markets, newest first, until f returns true.
-func recentMarkets(n int, f func(m *Market) bool) {
-	for id := lastMarketID; id >= 1 && id > lastMarketID-n; id-- {
-		if f(getMarket(id)) {
-			return
+func (g *Game) history() []HistItem {
+	if g.Hist == "" {
+		return nil
+	}
+	entries := strings.Split(g.Hist, "|")
+	out := make([]HistItem, 0, len(entries))
+	for _, e := range entries {
+		f := strings.Split(e, "~")
+		if len(f) < 9 {
+			continue
 		}
+		h := HistItem{SAN: f[2], Voided: f[5] == "v", Refund: f[6] == "1"}
+		h.ID, _ = strconv.Atoi(f[0])
+		h.Ply, _ = strconv.Atoi(f[1])
+		h.ReportedAt, _ = strconv.ParseInt(f[3], 10, 64)
+		h.Winner, _ = strconv.Atoi(f[4])
+		h.Bettors, _ = strconv.Atoi(f[7])
+		if f[8] != "" {
+			for _, p := range strings.Split(f[8], "^") {
+				sp := strings.SplitN(p, "`", 2)
+				h.Outs = append(h.Outs, sp[0])
+				var v int64
+				if len(sp) == 2 {
+					v, _ = strconv.ParseInt(sp[1], 10, 64)
+				}
+				h.Pools = append(h.Pools, v)
+			}
+		}
+		out = append(out, h)
 	}
+	return out
+}
+
+func (h HistItem) total() int64 {
+	var t int64
+	for _, p := range h.Pools {
+		t += p
+	}
+	return t
+}
+
+// save keeps a market beyond its game's slots: called before it takes money.
+func save(m *Market) {
+	if m.Saved {
+		return
+	}
+	m.Saved = true
+	saved.Set(key(m.ID), m)
+	g := getGame(m.GameID)
+	g.Saved = append(g.Saved, m.ID)
+}
+
+// recentMarkets calls f on up to n saved markets, newest first, until f
+// returns true.
+func recentMarkets(n int, f func(m *Market) bool) {
+	i := 0
+	saved.ReverseIterate("", "", func(_ string, v any) bool {
+		i++
+		return f(v.(*Market)) || i >= n
+	})
 }
 
 func getPlayer(a address) *Player {

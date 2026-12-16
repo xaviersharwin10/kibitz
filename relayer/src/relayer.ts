@@ -35,7 +35,7 @@ type GameView = {
   id: number; label: string; mode: string; fen: string; ply: number; startPly: number; windowSec: number;
   status: string; result: string; openMarket: number; lastUci: string;
 };
-type MarketView = { id: number; closeAt: number; status: string; bettors: unknown[]; ply: number };
+type MarketView = { id: number; closeAt: number; status: string; bettors: { payout: number; claimed: boolean }[]; ply: number };
 
 function parseArgs(argv: string[]) {
   const pos: string[] = [];
@@ -104,16 +104,31 @@ async function resolveDue(): Promise<number> {
     }
     // Pay winners (and refunds) straight to their wallets, so nobody has
     // to come back and claim. Claim stays as the fallback.
+    let paidAny = false;
     for (const id of await qjson<number[]>("UnpaidJSON()")) {
       try {
         for (;;) {
-          const r = await call(config.keys.relayer, "Payout", [id, PAYOUT_BATCH], { gas: payoutGas(PAYOUT_BATCH) });
+          const owed = (await qjson<MarketView>(`MarketJSON(${id})`)).bettors.filter((b) => b.payout > 0 && !b.claimed).length;
+          const r = await call(config.keys.relayer, "Payout", [id, PAYOUT_BATCH], { gas: payoutGas(Math.min(PAYOUT_BATCH, Math.max(1, owed))) });
           const paid = Number(r.data.match(/^(\d+)/)?.[1] ?? 0);
           if (paid) log(`paid out market #${id} to ${paid} bettor(s)`);
+          if (paid) paidAny = true;
           if (paid < PAYOUT_BATCH) break;
         }
       } catch (e) {
         log(`payout #${id} failed: ${(e as Error).message}`);
+      }
+    }
+    // Delete settled, fully paid markets: their storage deposit comes back
+    // to the relayer, and their history stays in the game record. (OpenMarket
+    // prunes a few as well; this catches up when a game has ended.)
+    if (paidAny) {
+      try {
+        const r = await call(config.keys.relayer, "Prune", [20], { gas: 40_000_000 });
+        const n = Number(r.data.match(/^(\d+)/)?.[1] ?? 0);
+        if (n) log(`pruned ${n} settled market(s); storage deposit back: ${Math.max(0, -r.storageFee)}ugnot`);
+      } catch (e) {
+        log(`prune failed: ${(e as Error).message}`);
       }
     }
   } finally {
@@ -128,7 +143,7 @@ const PAYOUT_BATCH = 25;
 
 // Catch-up batches: a ReportMove uses ~25-35M gas, a block allows 3B.
 const CATCHUP_BATCH = 16;
-const CATCHUP_GAS = 45_000_000;
+const CATCHUP_GAS = 24_000_000; // per message, like ReportMove
 
 async function runGame(source: MoveSource, gameId: number, opts: { movetime: number; mode: "replay" | "live"; settle?: boolean }) {
   const engine = new Engine();

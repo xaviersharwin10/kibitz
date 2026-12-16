@@ -56,9 +56,12 @@ export async function existing(): Promise<string | null> {
 
 /**
  * Calls a realm function. Storage deposits use the chain default ceiling.
- * Gas price on onyx-1 is 1 ugnot per 1000 gas.
+ * Gas price is 1 ugnot per 1000 gas, and the whole offered fee is charged,
+ * so each call asks for ~2x its measured gas, not a blanket ceiling.
  */
-export async function callRealm(caller: string, func: string, args: string[], sendUgnot = 0, gasWanted = 40_000_000) {
+const GAS: Record<string, number> = { Bet: 25_000_000, Claim: 25_000_000, SetName: 15_000_000 };
+
+export async function callRealm(caller: string, func: string, args: string[], sendUgnot = 0, gasWanted = GAS[func] ?? 40_000_000) {
   const a = window.adena;
   if (!a) throw new Error("Adena wallet not found");
   const res = await a.DoContract({

@@ -49,15 +49,49 @@ func ParamsJSON() string {
 }
 
 func gameJSON(g *Game) string {
-	ids := make([]string, len(g.Markets))
-	for i, id := range g.Markets {
+	ids := make([]string, len(g.Saved))
+	for i, id := range g.Saved {
 		ids[i] = itoa(id)
 	}
 	return obj().num("id", int64(g.ID)).str("label", g.Label).str("mode", g.Mode).str("white", g.White).
 		str("black", g.Black).str("fen", g.FEN).num("ply", int64(g.Ply)).num("startPly", int64(g.StartPly)).
 		num("windowSec", g.WindowSec).str("status", g.Status).str("result", g.Result).str("lastUci", g.LastUCI).
-		str("lastSan", g.LastSAN).num("openMarket", int64(g.OpenMarket)).raw("markets", arr(ids)).
+		str("lastSan", g.LastSAN).num("openMarket", int64(g.OpenMarket)).raw("markets", arr(ids)).num("lastMarket", int64(lastOf(g))).num("historyCount", int64(g.HistN)).
 		num("createdAt", g.CreatedAt).num("now", time.Now().Unix()).done()
+}
+
+func lastOf(g *Game) int {
+	if g.Cur != nil {
+		return g.Cur.ID
+	}
+	return 0
+}
+
+// HistoryJSON returns a game's finished markets, oldest first, shaped like
+// MarketJSON (without bettors: see the chain's events for those).
+func HistoryJSON(gameID int) string {
+	g := getGame(gameID)
+	var items []string
+	for _, h := range g.history() {
+		total := h.total()
+		outs := make([]string, len(h.Outs))
+		for i := range h.Outs {
+			var share int64
+			if total > 0 {
+				share = h.Pools[i] * 10000 / total
+			}
+			outs[i] = obj().str("san", h.Outs[i]).str("uci", "").num("pool", h.Pools[i]).num("shareBps", share).done()
+		}
+		status := StatusResolved
+		if h.Voided {
+			status = StatusVoided
+		}
+		items = append(items, obj().num("id", int64(h.ID)).num("gameId", int64(g.ID)).num("ply", int64(h.Ply)).
+			raw("whiteToMove", bstr(h.Ply%2 == 1)).raw("outcomes", arr(outs)).num("total", total).str("status", status).
+			str("reportedSan", h.SAN).num("reportedAt", h.ReportedAt).num("winner", int64(h.Winner)).
+			raw("refund", bstr(h.Refund)).num("bettorCount", int64(h.Bettors)).raw("bettors", "[]").done())
+	}
+	return arr(items)
 }
 
 // GameJSON returns one game, including its current FEN and market ids.

@@ -21,9 +21,10 @@ export const NETWORKS = {
       "https://gno.rpc.testnet.cumulo.me", // Cumulo
     ],
     chainId: "onyx-1",
-    // v4: automatic payouts, slim storage (v3: same, 2-3x the storage
-    // deposit; v2 needed a Claim; v1 at .../kibitz had betting bots).
-    realm: "gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/v4",
+    // v5: markets nobody bets on are not stored, settled ones are pruned
+    // (v4: every market kept; v3: 2-3x the storage per market; v2 needed a
+    // Claim; v1 at .../kibitz had betting bots).
+    realm: "gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/v5",
   },
 } as const;
 

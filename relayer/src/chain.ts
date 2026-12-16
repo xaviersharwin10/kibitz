@@ -88,14 +88,20 @@ export type TxResult = { ok: true; gasUsed: number; storageFee: number; data: st
 
 // Gas budgets per function. The fee is gasWanted at the network minimum
 // price, so tight budgets keep the relayer cheap.
+// Gas limits ~1.5-2x what each call was measured to use. The whole offered
+// fee (gas-wanted / 1000 ugnot) is charged whatever is used, so generous
+// limits cost real GNOT on every move. gnokey simulates before it
+// broadcasts, so a call that would run out fails for free and is retried
+// with double the gas (see callNow).
 const GAS: Record<string, number> = {
-  CreateGame: 40_000_000,
-  OpenMarket: 60_000_000,
-  ReportMove: 80_000_000, // checkmate detection generates all replies
-  EndGame: 40_000_000,
-  Bet: 30_000_000,
-  Claim: 30_000_000,
-  SetName: 20_000_000,
+  CreateGame: 25_000_000, // ~16M
+  OpenMarket: 25_000_000, // ~20M
+  ReportMove: 24_000_000, // median 17.8M, p90 18.6M over a full game; rare 37M moves retry
+  EndGame: 20_000_000, // ~11M
+  Prune: 25_000_000, // ~11M for one market
+  Bet: 20_000_000, // ~12M
+  Claim: 20_000_000,
+  SetName: 15_000_000,
   SetRelayer: 20_000_000,
   SetParams: 20_000_000,
   SetPaused: 20_000_000,
@@ -106,12 +112,12 @@ const GAS: Record<string, number> = {
 
 /** Resolve settles every bettor in one loop: budget grows with bettor count. */
 export function resolveGas(bettors: number): number {
-  return 25_000_000 + bettors * 4_000_000;
+  return 15_000_000 + bettors * 2_000_000; // ~14M for two
 }
 
 /** Payout sends one bank transfer per bettor paid. */
 export function payoutGas(bettors: number): number {
-  return 20_000_000 + bettors * 3_000_000;
+  return 12_000_000 + bettors * 1_500_000; // ~8M for one
 }
 
 const queues = new Map<string, Promise<unknown>>();
@@ -132,7 +138,8 @@ export function call(
 // Errors that will not go away on retry: the realm rejected the call.
 // ("invalid sequence" is deliberately not here: it is transient.)
 const KEYBASE_LOCKED = /error initializing DB: resource temporarily unavailable/;
-const PERMANENT = /kibitz: |insufficient funds|unauthorized|out of gas|does not exist/i;
+const PERMANENT = /kibitz: |insufficient funds|unauthorized|does not exist/i;
+const OUT_OF_GAS = /out of gas/i;
 
 async function callNow(
   keyName: string,
@@ -140,14 +147,14 @@ async function callNow(
   args: (string | number | boolean)[],
   opts: { send?: string; gas?: number; retries?: number },
 ): Promise<TxResult> {
-  const gas = opts.gas ?? GAS[func] ?? 50_000_000;
-  const fee = Math.ceil((gas / 1000) * config.gasPricePer1000);
+  let gas = opts.gas ?? GAS[func] ?? 50_000_000;
+  const fee = () => `${Math.ceil((gas / 1000) * config.gasPricePer1000)}ugnot`;
   const argv = [
     "maketx", "call",
     "-pkgpath", config.realm,
     "-func", func,
     ...args.flatMap((a) => ["-args", String(a)]),
-    "-gas-fee", `${fee}ugnot`,
+    "-gas-fee", fee(),
     "-gas-wanted", String(gas),
     "-max-deposit", config.maxDeposit,
     "-chainid", config.chainId,
@@ -175,7 +182,8 @@ async function callNow(
       const res: TxResult = {
         ok: true,
         gasUsed: num(/GAS USED:\s+(\d+)/),
-        storageFee: num(/STORAGE FEE:\s+(\d+)ugnot/),
+        // negative when the call freed storage (the deposit came back)
+        storageFee: num(/STORAGE FEE:\s+(\d+)ugnot/) - num(/STORAGE REFUND:\s+(\d+)ugnot/),
         data: out.match(/^\(([^\n]*)\)\s*$/m)?.[1] ?? "",
         hash: out.match(/TX HASH:\s+(\S+)/)?.[1] ?? "",
       };
@@ -183,6 +191,14 @@ async function callNow(
       return res;
     }
     const msg = extractError(out);
+    if (OUT_OF_GAS.test(msg) && gas < 400_000_000) {
+      // Caught by gnokey's simulation, so no fee was paid: try again with more.
+      gas *= 2;
+      argv[argv.indexOf("-gas-wanted") + 1] = String(gas);
+      argv[argv.indexOf("-gas-fee") + 1] = fee();
+      log(`${keyName} ${func} needs more gas; retrying with ${gas}`);
+      continue;
+    }
     if (PERMANENT.test(msg) || attempt >= retries) {
       throw new TxError(func, msg);
     }

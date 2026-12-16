@@ -9,7 +9,7 @@ no house and there are no bots, so every pool is other players' money.
 ![Kibitz: a market opens, the move lands, the pool pays out](docs/img/kibitz.gif)
 
 - **Play (web):** <https://kibitz-tau.vercel.app>
-- **Play (gnoweb, no frontend needed):** <https://onyx.testnets.gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/v4>
+- **Play (gnoweb, no frontend needed):** <https://onyx.testnets.gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/v5>
 - **Network:** Gno.land testnet `onyx-1`. Testnet GNOT only.
 
 ## Why per-move markets
@@ -81,7 +81,7 @@ moves; if nobody else bet, you get your stake back.
 | Move legality | **On-chain.** Every candidate and every reported move is checked by the vendored GnoChess engine against the realm's own position. A relayer cannot report an illegal move or open a market on a position that is not the real game state. |
 | Which legal move was played | **Trusted relayer, plus a dispute window.** The relayer could report a legal move that was not played. Anyone can dispute with a bond during the window (default 10 min, 3 min on our onyx deployment for faster replays); in this MVP the **admin** decides disputes. |
 | Front-running | If a move was **played** before the betting window closed, the market is **voided and refunded**: someone might have seen it on a faster feed. `ReportMove` carries the time the relayer first saw the move on the Lichess feed, so a report that arrives late cannot hide an early move. That time is relayer-supplied (a future time counts as "now"), and it is only as early as the broadcast itself, which may be delayed. Replays send no time: their moves are public history. Opening moves (before the start ply) get no market. |
-| Funds | Payouts are recorded at resolution and sent in bounded batches by `Payout` (callable by anyone, paying only the rightful bettor), with `Claim` as a pull-based fallback; checks-effects-interactions on every payout; the bettor count per market is capped (100) so settlement is bounded. |
+| Funds | Payouts are recorded at resolution and sent in bounded batches by `Payout` (callable by anyone, paying only the rightful bettor), with `Claim` as a pull-based fallback; a market is deleted only once settled and fully paid; checks-effects-interactions on every payout; the bettor count per market is capped (100) so settlement is bounded. |
 | Who bets | Players only. The relayer and admin keys are refused by the realm, and bets must come directly from a wallet. |
 | Admin powers | Set relayer, params, pause, void a market (refund), decide disputes. Each one is written to a public audit log (`:audit`). |
 
@@ -99,7 +99,7 @@ with bonds, then optimistic resolution where a dispute escalates to a vote.
 
 | Path | What |
 | --- | --- |
-| `gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/v4` | the realm (earlier versions: `…/kibitz/v3` same features with 2-3x the storage deposit, `…/kibitz/v2` needed a manual Claim, `…/kibitz` had betting bots) |
+| `gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/v5` | the realm (earlier versions: `…/kibitz/v4` stored every market forever, `…/kibitz/v3` 2-3x the storage per market, `…/kibitz/v2` needed a manual Claim, `…/kibitz` had betting bots) |
 | `gno.land/p/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/chess` | chess engine (vendored GnoChess + UCI/FEN helpers) |
 | `gno.land/p/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/chess/zobrist` | Zobrist hashing for repetition detection |
 | `gno.land/p/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/pool` | parimutuel math |
@@ -196,6 +196,29 @@ testnet anyone can bet on them. On mainnet the admin calls
 `SetReplayBets(false)`: the realm then rejects bets on replayed games, and
 the app offers free calls on them instead, so real GNOT only ever goes on
 live games.
+
+**Storage on chain.** Gno.land locks a storage deposit of 100 ugnot for
+every byte a realm keeps, and gives it back to whoever deletes the data.
+Kibitz keeps state small so the relayer can run every move of every game:
+
+- A market lives in its game's two slots (the open market and the
+  previous one, for the reveal). One that nobody bets on is never stored
+  anywhere else: it costs about 34 bytes, its line in the game history.
+- A market that takes a bet is saved until it is settled and every winner
+  is paid; then the relayer deletes it (`Prune`, and on each `OpenMarket`),
+  and its deposit comes back to the relayer. Deleting happens only in
+  relayer calls: a freed deposit goes to whoever frees it.
+- What stays: one history line per move (move played, candidates and pools
+  if anyone bet, number of bettors) for the scoresheet and gnoweb, the
+  leaderboard, and the audit log. Every bet and payout also stays in the
+  chain's transaction history and events.
+- No arrays of structs in stored state (each is a separate stored object),
+  and the game position keeps no move list.
+- Gas limits sit close to measured use (the whole offered fee is charged),
+  with an automatic retry when a move needs more.
+
+A full classical game costs the relayer about 2-3 GNOT (gas plus a small
+history), down from about 25 in the first version.
 
 **Crash safety.** All progress lives on chain. On restart the relayer finds
 its game on chain (by label, or `--game-id`), reads the ply and open market

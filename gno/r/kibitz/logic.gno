@@ -145,9 +145,9 @@ func openMarket(actor address, gameID, ply int, fen string, ucis, sans []string,
 		Status: StatusOpen, Winner: -1,
 	}
 	m.Outs = packOutcomes(outcomes)
-	putMarket(m)
-	g.Markets = append(g.Markets, m.ID)
+	g.Prev, g.Cur = g.Cur, m // the old Prev drops out (kept only if saved)
 	g.OpenMarket = m.ID
+	prune(pruneBatch) // the relayer's call: freed deposits go back to it
 	chain.Emit("MarketOpened", "market", strconv.Itoa(m.ID), "game", strconv.Itoa(gameID), "ply", strconv.Itoa(ply))
 	return m.ID
 }
@@ -174,6 +174,7 @@ func placeBet(bettor address, marketID, outcome int, amount int64, now int64) {
 	if amount < params.MinBet || amount > params.MaxBet {
 		panic("kibitz: bet must be between " + gnot(params.MinBet) + " and " + gnot(params.MaxBet))
 	}
+	save(m)
 	s := m.stake(bettor)
 	if s == nil {
 		if len(m.Stakes) >= MaxBettorsPerMarket {
@@ -240,6 +241,12 @@ func reportMove(actor address, gameID, ply int, uci, san string, playedAt, now i
 			m.Winner = winnerIndex(m, uci)
 			m.DisputeUntil = now + params.DisputeWindowSec
 			chain.Emit("MoveReported", "market", strconv.Itoa(m.ID), "uci", uci, "winner", strconv.Itoa(m.Winner))
+			if !m.Saved {
+				// Nobody bet: nothing to dispute or pay. Settled at once.
+				m.Status = StatusResolved
+				m.ResolvedAt = now
+				finalize(m)
+			}
 		}
 	}
 
@@ -285,6 +292,7 @@ func resolveMarket(marketID int, now int64) {
 	settle(m, now)
 	m.Status = StatusResolved
 	m.ResolvedAt = now
+	finalize(m)
 	chain.Emit("MarketResolved", "market", strconv.Itoa(m.ID), "winner", strconv.Itoa(m.Winner),
 		"refund", strconv.FormatBool(m.Refund))
 }
@@ -335,6 +343,7 @@ func voidMarket(m *Market, reason string, now int64) {
 		st.Payout = st.Total
 		m.Distributed += st.Total
 	}
+	finalize(m)
 	chain.Emit("MarketVoided", "market", strconv.Itoa(m.ID), "reason", reason)
 }
 
@@ -442,6 +451,9 @@ func openDispute(by address, marketID int, uci string, bond, now int64) {
 	if uci == m.ReportedUCI {
 		panic("kibitz: that is the reported move")
 	}
+	if !m.Saved {
+		panic("kibitz: nobody bet on this market, so there is nothing to dispute")
+	}
 	m.Dispute = &DisputeInfo{By: by, UCI: uci, Bond: bond, At: now}
 	m.Status = StatusDisputed
 	logAudit(by, now, "Dispute market #"+strconv.Itoa(marketID)+": real move was "+uci)
@@ -531,6 +543,92 @@ func setName(actor address, name string) {
 		panic("kibitz: name must contain letters or digits")
 	}
 	getPlayer(actor).Name = n
+}
+
+// ---- history and pruning ----------------------------------------------
+
+// pruneBatch bounds how many settled markets one relayer call deletes.
+const pruneBatch = 5
+
+// finalize writes a finished market to its game's history, once.
+func finalize(m *Market) {
+	if m.Final {
+		return
+	}
+	m.Final = true
+	g := getGame(m.GameID)
+	if g.Hist != "" {
+		g.Hist += "|"
+	}
+	g.Hist += histEntry(m)
+	g.HistN++
+}
+
+// histEntry is "id~ply~san~reportedAt~winner~status~refund~bettors~outs",
+// outs only for markets that took bets: "SAN`pool^SAN`pool...". clean()
+// never lets '|', '~', '^' or '`' into a SAN.
+func histEntry(m *Market) string {
+	st := "r"
+	if m.Status == StatusVoided {
+		st = "v"
+	}
+	rf := "0"
+	if m.Refund {
+		rf = "1"
+	}
+	e := strconv.Itoa(m.ID) + "~" + strconv.Itoa(m.Ply) + "~" + m.ReportedSAN + "~" + strconv.FormatInt(m.ReportedAt, 10) +
+		"~" + strconv.Itoa(m.Winner) + "~" + st + "~" + rf + "~" + strconv.Itoa(len(m.Stakes)) + "~"
+	if len(m.Stakes) > 0 {
+		outs := m.outcomes()
+		parts := make([]string, len(outs))
+		for i, o := range outs {
+			parts[i] = o.SAN + "`" + strconv.FormatInt(m.pool(i), 10)
+		}
+		e += strings.Join(parts, "^")
+	}
+	return e
+}
+
+// deletable: settled, written to history, everyone paid, no open dispute.
+func (m *Market) deletable() bool {
+	return m.Final && (m.Status == StatusResolved || m.Status == StatusVoided) && m.Paid >= m.Distributed &&
+		(m.Dispute == nil || m.Dispute.Decided)
+}
+
+// prune deletes up to max settled, fully paid markets from the saved tree,
+// oldest first, releasing their storage deposit to the caller. Only relayer
+// calls prune: on Gno.land a freed deposit goes to whoever frees it, so a
+// public prune would let anyone collect deposits others paid.
+func prune(max int) int {
+	var del []*Market
+	n := 0
+	saved.Iterate("", "", func(_ string, v any) bool {
+		if m := v.(*Market); m.deletable() {
+			del = append(del, m)
+		}
+		n++
+		return len(del) >= max || n >= 4*max
+	})
+	for _, m := range del {
+		saved.Remove(key(m.ID))
+		g := getGame(m.GameID)
+		for i, id := range g.Saved {
+			if id == m.ID {
+				g.Saved = append(g.Saved[:i:i], g.Saved[i+1:]...)
+				break
+			}
+		}
+		chain.Emit("MarketPruned", "market", strconv.Itoa(m.ID))
+	}
+	return len(del)
+}
+
+func pruneSettled(actor address, max int) int {
+	assertRelayer(actor)
+	if max <= 0 || max > 50 {
+		max = 50
+	}
+	return prune(max)
 }
 
 // ---- helpers -------------------------------------------------------------

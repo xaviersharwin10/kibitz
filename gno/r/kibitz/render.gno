@@ -125,21 +125,34 @@ func renderGame(g *Game) string {
 		}
 	}
 
-	if len(g.Markets) > 0 {
-		b.WriteString("## Recent markets\n\n| Move | Market | Real move | Winner | Pool | Status |\n| --- | --- | --- | --- | --- | --- |\n")
-		for i := len(g.Markets) - 1; i >= 0 && i >= len(g.Markets)-12; i-- {
-			m := getMarket(g.Markets[i])
-			winner := "-"
-			if m.Winner >= 0 {
-				winner = m.outcomes()[m.Winner].SAN
+	if hist := g.history(); len(hist) > 0 {
+		b.WriteString("## Recent moves\n\n| Move | Real move | Crowd's pick | Pool | Bettors |\n| --- | --- | --- | --- | --- |\n")
+		for i := len(hist) - 1; i >= 0 && i >= len(hist)-12; i-- {
+			h := hist[i]
+			pick := "-"
+			if t := h.total(); t > 0 {
+				best := 0
+				for j := range h.Pools {
+					if h.Pools[j] > h.Pools[best] {
+						best = j
+					}
+				}
+				pick = h.Outs[best]
+				if best == h.Winner {
+					pick += " ✓"
+				}
 			}
-			real := m.ReportedSAN
-			if real == "" {
-				real = "-"
+			real := h.SAN
+			if h.Voided {
+				real += " (voided, refunded)"
 			}
-			b.WriteString("| " + moveLabel(m.Ply) + " | [#" + itoa(m.ID) + "](" + realmLink + ":market/" + itoa(m.ID) + ") | " +
-				real + " | " + winner + " | " + gnot(m.book().Total()) + " | " + statusText(m) + " |\n")
+			pool := "-"
+			if t := h.total(); t > 0 {
+				pool = gnot(t)
+			}
+			b.WriteString("| " + moveLabel(h.Ply) + " | " + real + " | " + pick + " | " + pool + " | " + itoa(h.Bettors) + " |\n")
 		}
+		b.WriteString("\n")
 	}
 	return b.String()
 }

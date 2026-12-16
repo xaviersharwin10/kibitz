@@ -19,7 +19,7 @@ export const config = {
   chainName: process.env.NEXT_PUBLIC_KIBITZ_CHAIN_NAME ?? "Gno.land Onyx testnet",
   realm:
     process.env.NEXT_PUBLIC_KIBITZ_REALM ??
-    "gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/v4", // v4: automatic payouts, slim storage
+    "gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/v5", // v5: empty markets not stored, settled ones pruned
   gnoweb: process.env.NEXT_PUBLIC_KIBITZ_GNOWEB ?? "https://onyx.testnets.gno.land",
   faucet: "https://faucet.gno.land",
 };

@@ -16,6 +16,8 @@ export type Game = {
   fen: string; ply: number; startPly: number; windowSec: number;
   status: "live" | "finished"; result: string; lastUci: string; lastSan: string;
   openMarket: number; markets: number[]; createdAt: number; now: number;
+  /** Newest market (open or just reported), and how many are in the history. */
+  lastMarket: number; historyCount: number;
 };
 
 export type Outcome = { san: string; uci: string; pool: number; shareBps: number };
@@ -103,6 +105,8 @@ export const api = {
   game: (id: number) => qjson<Game>(`GameJSON(${id})`),
   market: (id: number) => qjson<Market>(`MarketJSON(${id})`),
   leaderboard: () => qjson<Leaderboard>("LeaderboardJSON()"),
+  /** A game's finished markets (summaries, no bettor lists). */
+  history: (gameId: number) => qjson<Market[]>(`HistoryJSON(${gameId})`),
   claimable: (addr: string) => qjson<Claimable[]>(`ClaimableJSON("${addr}")`),
   balance: async (addr: string) => {
     const out = await abciQuery(`bank/balances/${addr}`, "");

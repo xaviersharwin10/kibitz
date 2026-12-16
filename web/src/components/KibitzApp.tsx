@@ -109,7 +109,7 @@ export default function KibitzApp() {
   const loadGame = useCallback(async (id: number) => {
     const g = await api.game(id);
     setGame(g);
-    const current = g.openMarket || g.markets[g.markets.length - 1];
+    const current = g.openMarket || g.lastMarket;
     if (current) {
       const m = await api.market(current);
       setMarket((prev) => {
@@ -121,20 +121,21 @@ export default function KibitzApp() {
     }
   }, []);
 
-  // Resolved and voided markets never change, so each is fetched once;
-  // the rest are refreshed in small batches to go easy on the RPC node.
+  // Finished markets come from the game's history (one query; settled
+  // markets are pruned from chain state, their summary stays). Markets still
+  // settling (reported, in the dispute window) are fetched one by one.
   const loadHistory = useCallback(async (g: Game) => {
     const cache = marketCache.current;
-    const ids = g.markets.filter((id) => id !== g.openMarket);
-    const stale = ids.filter((id) => {
-      const m = cache.get(id);
-      return !m || (m.status !== "resolved" && m.status !== "voided");
-    });
-    for (let i = 0; i < stale.length; i += 8) {
-      const batch = await Promise.all(stale.slice(i, i + 8).map((id) => api.market(id)));
-      batch.forEach((m) => cache.set(m.id, m));
+    const done = await api.history(g.id);
+    done.forEach((m) => cache.set(m.id, m));
+    const doneIds = new Set(done.map((m) => m.id));
+    const pending = g.markets.filter((id) => id !== g.openMarket && !doneIds.has(id));
+    for (let i = 0; i < pending.length; i += 8) {
+      const batch = await Promise.all(pending.slice(i, i + 8).map((id) => api.market(id).catch(() => null)));
+      batch.forEach((m) => m && cache.set(m.id, m));
     }
-    setHistory(ids.map((id) => cache.get(id)).filter((m): m is Market => !!m));
+    const all = [...done, ...pending.map((id) => cache.get(id)).filter((m): m is Market => !!m)];
+    setHistory(all.sort((a, b) => a.ply - b.ply));
   }, []);
   const recent = useMemo(() => history.slice(-10).reverse(), [history]);
 
@@ -203,7 +204,7 @@ export default function KibitzApp() {
     return () => { stop = true; };
   }, [gameId, loadGame]);
 
-  const marketCount = game?.markets.length ?? 0;
+  const marketCount = (game?.historyCount ?? 0) + (game?.markets.length ?? 0);
   const gameStatus = game?.status;
   useEffect(() => {
     if (!game) return;
@@ -507,7 +508,7 @@ export default function KibitzApp() {
                   watchOnly={game.mode === "replay" && params?.replayBets === false}
                 />
                 </div>
-              ) : game.markets.length > 0 ? (
+              ) : game.lastMarket > 0 ? (
                 <div className="glass h-80 animate-pulse rounded-2xl" aria-label="Loading the market" />
               ) : game.mode === "live" && game.ply >= game.startPly ? (
                 // Joined a game already under way: the relayer is sending the

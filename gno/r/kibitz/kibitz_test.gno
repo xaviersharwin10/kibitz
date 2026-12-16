@@ -23,7 +23,7 @@ const t0 = int64(1_800_000_000)
 // reset gives every test a fresh realm with a separate relayer.
 func reset(t *testing.T) {
 	t.Helper()
-	games, marketPages, players, audit = avl.Tree{}, avl.Tree{}, avl.Tree{}, avl.Tree{}
+	games, saved, players, audit = avl.Tree{}, avl.Tree{}, avl.Tree{}, avl.Tree{}
 	lastGameID, lastMarketID, auditSeq = 0, 0, 0
 	totalDust, forfeitedBonds = 0, 0
 	paused = false
@@ -190,6 +190,7 @@ func TestPlayedAtAfterCloseAndClamp(t *testing.T) {
 		t.Fatalf("status %s playedAt %d reportedAt %d", m.Status, m.PlayedAt, m.ReportedAt)
 	}
 	m2 := getMarket(openMarket(relay, g.ID, 2, g.FEN, []string{"e7e5", "c7c5", "e7e6"}, []string{"e5", "c5", "e6"}, t0+80, 10))
+	placeBet(bob, m2.ID, 0, 1_000_000, t0+81) // a bet keeps it open to disputes
 	reportMove(relay, g.ID, 2, "e7e5", "e5", t0+9999, t0+150)
 	if m2.Status != StatusReported || m2.PlayedAt != t0+150 {
 		t.Fatalf("future playedAt must clamp to now: %s %d", m2.Status, m2.PlayedAt)
@@ -330,6 +331,7 @@ func TestDisputeRejectedAndWindow(t *testing.T) {
 	reset(t)
 	g := newGame(t)
 	m := open1(t, g)
+	placeBet(alice, m.ID, 0, 1_000_000, t0+5) // disputes need something at stake
 	reportMove(relay, g.ID, 1, "e2e4", "e4", 0, t0+60)
 	mustPanic(t, "window closed", func() { openDispute(eve, m.ID, "d2d4", 1_000_000, t0+660) })
 	openDispute(eve, m.ID, "d2d4", 1_000_000, t0+100)
@@ -553,24 +555,92 @@ func TestReplayBetsSwitch(t *testing.T) {
 	placeBet(alice, m.ID, 0, 1_000_000, t0+5)
 }
 
-func TestMarketPages(t *testing.T) {
+// v5 storage rules: markets nobody bets on live only in their game's two
+// slots; saved markets are deleted by the relayer once settled and paid.
+func TestEmptyMarketsAreNotSaved(t *testing.T) {
 	reset(t)
-	lastMarketID = 0
-	for i := 0; i < 2*marketPageSize+3; i++ { // three pages
-		open1(t, newGame(t))
+	g := newGame(t)
+	m := open1(t, g)
+	if m.Saved || saved.Size() != 0 || g.Cur != m {
+		t.Fatal("an open market without bets must stay in the game slot")
 	}
-	for _, id := range []int{1, marketPageSize, marketPageSize + 1, 2*marketPageSize + 3} {
-		if m := getMarket(id); m.ID != id {
-			t.Fatalf("getMarket(%d) returned market %d", id, m.ID)
-		}
+	reportMove(relay, g.ID, 1, "e2e4", "e4", 0, t0+61)
+	// settled at once, so there is no dispute window to use
+	mustPanic(t, "only a reported market", func() { openDispute(alice, m.ID, "d2d4", params.DisputeBond, t0+62) })
+	if m.Status != StatusResolved || !m.Final || g.HistN != 1 {
+		t.Fatalf("empty market after report: status %s final %v hist %d", m.Status, m.Final, g.HistN)
 	}
-	if hasMarket(0) || hasMarket(2*marketPageSize+4) {
-		t.Fatal("hasMarket out of range")
+	h := g.history()[0]
+	if h.ID != m.ID || h.Ply != 1 || h.SAN != "e4" || h.Winner != 0 || h.Bettors != 0 || len(h.Outs) != 0 {
+		t.Fatalf("history entry %+v", h)
 	}
-	mustPanic(t, "not found", func() { getMarket(2*marketPageSize + 4) })
-	n := 0
-	recentMarkets(5, func(m *Market) bool { n++; return false })
-	if n != 5 {
-		t.Fatalf("recentMarkets visited %d", n)
+	if !strings.Contains(ResolvableJSON(), "[]") || !strings.Contains(UnpaidJSON(), "[]") {
+		t.Fatal("empty markets need no resolve or payout")
+	}
+	// The next two markets push it out of the slots; then it is history only.
+	m2 := getMarket(openMarket(relay, g.ID, 2, g.FEN, []string{"e7e5"}, []string{"e5"}, t0+70, 11))
+	if g.Prev != m || g.Cur != m2 || getMarket(m.ID) != m {
+		t.Fatal("previous market should still be found in the Prev slot")
+	}
+	reportMove(relay, g.ID, 2, "e7e5", "e5", 0, t0+140)
+	openMarket(relay, g.ID, 3, g.FEN, []string{"g1f3"}, []string{"Nf3"}, t0+150, 12)
+	mustPanic(t, "kept as game history", func() { getMarket(m.ID) })
+	if hasMarket(m.ID) || !strings.Contains(HistoryJSON(g.ID), `"reportedSan":"e4"`) {
+		t.Fatal(HistoryJSON(g.ID))
+	}
+}
+
+func TestSettledMarketsArePrunedByRelayerOnly(t *testing.T) {
+	reset(t)
+	g := newGame(t)
+	m := open1(t, g)
+	placeBet(alice, m.ID, 0, 3_000_000, t0+5)
+	placeBet(bob, m.ID, 1, 1_000_000, t0+6)
+	if !m.Saved || saved.Size() != 1 || len(g.Saved) != 1 {
+		t.Fatal("a market with bets must be saved")
+	}
+	reportMove(relay, g.ID, 1, "e2e4", "e4", 0, t0+61)
+	if m.Final || g.HistN != 0 {
+		t.Fatal("a market with bets is final only once resolved")
+	}
+	mustPanic(t, "relayer only", func() { pruneSettled(alice, 5) })
+	resolveMarket(m.ID, t0+61+600)
+	if !m.Final || g.HistN != 1 {
+		t.Fatal("resolved market must be in the history")
+	}
+	h := g.history()[0]
+	if h.Bettors != 2 || len(h.Outs) != 4 || h.Pools[0] != 3_000_000 || h.Pools[1] != 1_000_000 || h.total() != 4_000_000 {
+		t.Fatalf("history entry %+v", h)
+	}
+	if n := pruneSettled(relay, 5); n != 0 {
+		t.Fatal("must not delete a market that still owes a payout")
+	}
+	payout(m.ID, 0)
+	// Opening two more markets moves it out of the slots; the relayer's
+	// OpenMarket also prunes, so it is gone from the saved tree.
+	openMarket(relay, g.ID, 2, g.FEN, []string{"e7e5"}, []string{"e5"}, t0+700, 11)
+	if saved.Size() != 0 || len(g.Saved) != 0 {
+		t.Fatalf("paid market should be pruned: saved %d, game %v", saved.Size(), g.Saved)
+	}
+	if getPlayer(alice).PnL != 1_000_000 || getPlayer(bob).PnL != -1_000_000 {
+		t.Fatal("leaderboard must survive pruning")
+	}
+	if g.Prev != m || getMarket(m.ID) != m {
+		t.Fatal("pruned market is still readable while in a slot")
+	}
+}
+
+func TestVoidedMarketsGoToHistory(t *testing.T) {
+	reset(t)
+	g := newGame(t)
+	m := open1(t, g)
+	placeBet(alice, m.ID, 0, 1_000_000, t0+5)
+	reportMove(relay, g.ID, 1, "e2e4", "e4", 0, t0+10) // too early: voided
+	if m.Status != StatusVoided || !m.Final || !g.history()[0].Voided || !g.history()[0].Refund {
+		t.Fatalf("voided market history %+v", g.history())
+	}
+	payout(m.ID, 0)
+	if pruneSettled(relay, 5) != 1 || saved.Size() != 0 {
+		t.Fatal("refunded voided market should be prunable")
 	}
 }
