@@ -29,7 +29,7 @@ func Render(path string) string {
 			return renderGame(getGame(id))
 		}
 	case len(parts) == 2 && parts[0] == "market":
-		if id, err := strconv.Atoi(parts[1]); err == nil && markets.Has(key(id)) {
+		if id, err := strconv.Atoi(parts[1]); err == nil && hasMarket(id) {
 			return renderMarket(getMarket(id))
 		}
 	case path == "leaderboard":
@@ -225,9 +225,10 @@ func renderMarket(m *Market) string {
 		st := &m.Stakes[i]
 		a := st.Bettor
 		var picks []string
-		for i, v := range st.Amounts {
-			if v > 0 {
-				picks = append(picks, m.outcomes()[i].SAN+" "+gnot(v))
+		outs := m.outcomes()
+		for i := range outs {
+			if v := st.amt(i); v > 0 {
+				picks = append(picks, outs[i].SAN+" "+gnot(v))
 			}
 		}
 		payout := "-"

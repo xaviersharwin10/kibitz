@@ -88,7 +88,7 @@ func marketJSON(m *Market) string {
 		a := st.Bettor
 		amts := make([]string, len(m.outcomes()))
 		for i := range amts {
-			amts[i] = i64(st.Amounts[i])
+			amts[i] = i64(st.amt(i))
 		}
 		pl := getPlayerView(a)
 		bettors = append(bettors, obj().str("addr", a.String()).str("name", pl.Name).
@@ -117,16 +117,13 @@ func MarketJSON(id int) string { return marketJSON(getMarket(id)) }
 // an unclaimed payout: [{"market":id,"amount":ugnot}].
 func ClaimableJSON(addr string) string {
 	var items []string
-	n := 0
-	markets.ReverseIterate("", "", func(_ string, v any) bool {
-		n++
-		m := v.(*Market)
+	recentMarkets(300, func(m *Market) bool {
 		if m.Status == StatusResolved || m.Status == StatusVoided {
 			if st := m.stake(address(addr)); st != nil && !st.Claimed && st.Payout > 0 {
 				items = append(items, obj().num("market", int64(m.ID)).num("amount", st.Payout).done())
 			}
 		}
-		return n >= 300
+		return false
 	})
 	return arr(items)
 }
@@ -135,15 +132,12 @@ func ClaimableJSON(addr string) string {
 // (among the newest 300), for whoever wants to call Resolve.
 func ResolvableJSON() string {
 	var items []string
-	n := 0
 	t := time.Now().Unix()
-	markets.ReverseIterate("", "", func(_ string, v any) bool {
-		n++
-		m := v.(*Market)
+	recentMarkets(300, func(m *Market) bool {
 		if m.Status == StatusReported && t >= m.DisputeUntil {
 			items = append(items, itoa(m.ID))
 		}
-		return n >= 300
+		return false
 	})
 	return arr(items)
 }
@@ -152,13 +146,11 @@ func ResolvableJSON() string {
 // someone a payout, for whoever wants to call Payout.
 func UnpaidJSON() string {
 	var items []string
-	n := 0
-	markets.ReverseIterate("", "", func(_ string, v any) bool {
-		n++
-		if m := v.(*Market); m.unpaid() {
+	recentMarkets(300, func(m *Market) bool {
+		if m.unpaid() {
 			items = append(items, itoa(m.ID))
 		}
-		return n >= 300
+		return false
 	})
 	return arr(items)
 }

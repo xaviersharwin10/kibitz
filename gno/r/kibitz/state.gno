@@ -12,9 +12,9 @@
 package kibitz
 
 import (
-	"strings"
 	"chain/runtime/unsafe"
 	"strconv"
+	"strings"
 
 	"gno.land/p/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/chess"
 	"gno.land/p/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/pool"
@@ -88,12 +88,16 @@ type Outcome struct {
 	UCI string // "" for Other
 }
 
+// Stake and Market keep per-outcome numbers in plain fields, not arrays:
+// on chain every array (and every struct inside one) is a separately
+// stored object, and storage deposit is paid per byte. Plain fields cut a
+// market's footprint by more than half and a bet's by about a third.
 type Stake struct {
-	Bettor  address
-	Amounts [MaxCandidates + 1]int64 // per outcome (fixed array: one fewer stored object)
-	Total   int64
-	Payout  int64 // set at resolution (or void)
-	Claimed bool
+	Bettor         address
+	A0, A1, A2, A3 int64 // staked per outcome; use amt/addAmt
+	Total          int64
+	Payout         int64 // set at resolution (or void)
+	Claimed        bool
 }
 
 type DisputeInfo struct {
@@ -111,31 +115,32 @@ type Market struct {
 	Ply         int // the ply being predicted (1-based)
 	FEN         string
 	WhiteToMove bool
-	// Outcomes and pools are fixed arrays stored inline in the market:
-	// every separately stored object costs storage deposit on chain.
-	Outs         [MaxCandidates + 1]Outcome
-	NumOuts      int
-	Pools        [MaxCandidates + 1]int64 // ugnot staked per outcome
-	FeeBps       int64                    // fee fixed at open
-	OpenedAt     int64
-	OpenedHeight int64
-	CloseAt      int64
-	Status       string
-	ReportedUCI  string
-	ReportedSAN  string
-	ReportedAt   int64
-	PlayedAt     int64 // when the move was played, as the relayer saw it (<= ReportedAt)
-	Winner       int // outcome index, -1 until reported
-	DisputeUntil int64
-	Dispute      *DisputeInfo
-	Stakes       []Stake // insertion order, len <= MaxBettorsPerMarket
-	Refund       bool    // settled as a full refund (nobody on winner, or voided)
-	Distributed  int64   // sum of payouts assigned
-	Paid         int64   // sum of payouts claimed
-	PayCursor    int     // Payout has handled Stakes[:PayCursor]
-	Dust         int64
-	VoidReason   string
-	ResolvedAt   int64
+	// Outcomes packed as "SAN~UCI|SAN~UCI|...|Other~" (clean() never lets
+	// '~' or '|' through); decoded by outcomes(). Pools per outcome in
+	// plain fields; use pool/addPool. See the note on Stake.
+	Outs           string
+	NumOuts        int
+	P0, P1, P2, P3 int64
+	FeeBps         int64 // fee fixed at open
+	OpenedAt       int64
+	OpenedHeight   int64
+	CloseAt        int64
+	Status         string
+	ReportedUCI    string
+	ReportedSAN    string
+	ReportedAt     int64
+	PlayedAt       int64 // when the move was played, as the relayer saw it (<= ReportedAt)
+	Winner         int   // outcome index, -1 until reported
+	DisputeUntil   int64
+	Dispute        *DisputeInfo
+	Stakes         []Stake // insertion order, len <= MaxBettorsPerMarket
+	Refund         bool    // settled as a full refund (nobody on winner, or voided)
+	Distributed    int64   // sum of payouts assigned
+	Paid           int64   // sum of payouts claimed
+	PayCursor      int     // Payout has handled Stakes[:PayCursor]
+	Dust           int64
+	VoidReason     string
+	ResolvedAt     int64
 }
 
 type Player struct {
@@ -155,7 +160,7 @@ var (
 	// app is playable any time); the admin turns it off on mainnet, where
 	// real money only goes on live games.
 	replayBets = true
-	params  = Params{
+	params     = Params{
 		BetWindowSec:     30,
 		DisputeWindowSec: 600,
 		MinBet:           100_000,    // 0.1 GNOT
@@ -165,10 +170,13 @@ var (
 		FeeBps:           0,
 	}
 
-	games   avl.Tree // id key -> *Game
-	markets avl.Tree // id key -> *Market
-	players avl.Tree // address string -> *Player
-	audit   avl.Tree // seq key -> string
+	games avl.Tree // id key -> *Game
+	// Markets are stored in pages of marketPageSize, keyed by page number:
+	// one tree node per page instead of one per market (a tree node costs
+	// about as much storage deposit as a whole market).
+	marketPages avl.Tree // key(page) -> *marketPage
+	players     avl.Tree // address string -> *Player
+	audit       avl.Tree // seq key -> string
 
 	lastGameID   int
 	lastMarketID int
@@ -210,12 +218,39 @@ func getGame(id int) *Game {
 	return v.(*Game)
 }
 
+const marketPageSize = 64
+
+type marketPage struct{ Ms []*Market }
+
+func hasMarket(id int) bool { return id >= 1 && id <= lastMarketID }
+
 func getMarket(id int) *Market {
-	v := markets.Get(key(id))
-	if v == nil {
+	if !hasMarket(id) {
 		panic("kibitz: market " + strconv.Itoa(id) + " not found")
 	}
-	return v.(*Market)
+	p := marketPages.Get(key((id - 1) / marketPageSize)).(*marketPage)
+	return p.Ms[(id-1)%marketPageSize]
+}
+
+// putMarket stores a new market; ids are sequential from 1.
+func putMarket(m *Market) {
+	k := key((m.ID - 1) / marketPageSize)
+	v := marketPages.Get(k)
+	if v == nil {
+		v = &marketPage{}
+		marketPages.Set(k, v)
+	}
+	p := v.(*marketPage)
+	p.Ms = append(p.Ms, m)
+}
+
+// recentMarkets calls f on up to n markets, newest first, until f returns true.
+func recentMarkets(n int, f func(m *Market) bool) {
+	for id := lastMarketID; id >= 1 && id > lastMarketID-n; id-- {
+		if f(getMarket(id)) {
+			return
+		}
+	}
 }
 
 func getPlayer(a address) *Player {
@@ -238,7 +273,46 @@ func (m *Market) stake(a address) *Stake {
 	return nil
 }
 
-func (m *Market) outcomes() []Outcome { return m.Outs[:m.NumOuts] }
+func (m *Market) outcomes() []Outcome {
+	parts := strings.Split(m.Outs, "|")
+	out := make([]Outcome, len(parts))
+	for i, p := range parts {
+		su := strings.SplitN(p, "~", 2)
+		out[i].SAN = su[0]
+		if len(su) == 2 {
+			out[i].UCI = su[1]
+		}
+	}
+	return out
+}
+
+func packOutcomes(os []Outcome) string {
+	parts := make([]string, len(os))
+	for i, o := range os {
+		parts[i] = o.SAN + "~" + o.UCI
+	}
+	return strings.Join(parts, "|")
+}
+
+// field returns a pointer to the i-th of four per-outcome fields.
+func field(i int, a, b, c, d *int64) *int64 {
+	switch i {
+	case 0:
+		return a
+	case 1:
+		return b
+	case 2:
+		return c
+	case 3:
+		return d
+	}
+	panic("kibitz: outcome index out of range")
+}
+
+func (m *Market) pool(i int) int64       { return *field(i, &m.P0, &m.P1, &m.P2, &m.P3) }
+func (m *Market) addPool(i int, v int64) { *field(i, &m.P0, &m.P1, &m.P2, &m.P3) += v }
+func (s *Stake) amt(i int) int64         { return *field(i, &s.A0, &s.A1, &s.A2, &s.A3) }
+func (s *Stake) addAmt(i int, v int64)   { *field(i, &s.A0, &s.A1, &s.A2, &s.A3) += v }
 
 // book rebuilds the parimutuel pool from the stored per-outcome stakes.
 // The pool lives only in memory; the market stores plain integers.
@@ -248,8 +322,8 @@ func (m *Market) book() *pool.Pool {
 		panic("kibitz: " + err.Error())
 	}
 	for i := 0; i < m.NumOuts; i++ {
-		if m.Pools[i] > 0 {
-			if err := p.Add(i, m.Pools[i]); err != nil {
+		if m.pool(i) > 0 {
+			if err := p.Add(i, m.pool(i)); err != nil {
 				panic("kibitz: " + err.Error())
 			}
 		}

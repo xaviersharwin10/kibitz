@@ -23,7 +23,7 @@ const t0 = int64(1_800_000_000)
 // reset gives every test a fresh realm with a separate relayer.
 func reset(t *testing.T) {
 	t.Helper()
-	games, markets, players, audit = avl.Tree{}, avl.Tree{}, avl.Tree{}, avl.Tree{}
+	games, marketPages, players, audit = avl.Tree{}, avl.Tree{}, avl.Tree{}, avl.Tree{}
 	lastGameID, lastMarketID, auditSeq = 0, 0, 0
 	totalDust, forfeitedBonds = 0, 0
 	paused = false
@@ -551,4 +551,26 @@ func TestReplayBetsSwitch(t *testing.T) {
 	placeBet(alice, lm.ID, 0, 1_000_000, t0+5) // live games still take bets
 	setReplayBets(admin, true, t0)
 	placeBet(alice, m.ID, 0, 1_000_000, t0+5)
+}
+
+func TestMarketPages(t *testing.T) {
+	reset(t)
+	lastMarketID = 0
+	for i := 0; i < 2*marketPageSize+3; i++ { // three pages
+		open1(t, newGame(t))
+	}
+	for _, id := range []int{1, marketPageSize, marketPageSize + 1, 2*marketPageSize + 3} {
+		if m := getMarket(id); m.ID != id {
+			t.Fatalf("getMarket(%d) returned market %d", id, m.ID)
+		}
+	}
+	if hasMarket(0) || hasMarket(2*marketPageSize+4) {
+		t.Fatal("hasMarket out of range")
+	}
+	mustPanic(t, "not found", func() { getMarket(2*marketPageSize + 4) })
+	n := 0
+	recentMarkets(5, func(m *Market) bool { n++; return false })
+	if n != 5 {
+		t.Fatalf("recentMarkets visited %d", n)
+	}
 }

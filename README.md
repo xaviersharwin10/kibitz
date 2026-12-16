@@ -9,7 +9,7 @@ no house and there are no bots, so every pool is other players' money.
 ![Kibitz: a market opens, the move lands, the pool pays out](docs/img/kibitz.gif)
 
 - **Play (web):** <https://kibitz-tau.vercel.app>
-- **Play (gnoweb, no frontend needed):** <https://onyx.testnets.gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/v3>
+- **Play (gnoweb, no frontend needed):** <https://onyx.testnets.gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/v4>
 - **Network:** Gno.land testnet `onyx-1`. Testnet GNOT only.
 
 ## Why per-move markets
@@ -99,7 +99,7 @@ with bonds, then optimistic resolution where a dispute escalates to a vote.
 
 | Path | What |
 | --- | --- |
-| `gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/v3` | the realm (automatic payouts; earlier versions: `…/kibitz/v2` needed a manual Claim, `…/kibitz` had betting bots) |
+| `gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/v4` | the realm (earlier versions: `…/kibitz/v3` same features with 2-3x the storage deposit, `…/kibitz/v2` needed a manual Claim, `…/kibitz` had betting bots) |
 | `gno.land/p/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/chess` | chess engine (vendored GnoChess + UCI/FEN helpers) |
 | `gno.land/p/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/chess/zobrist` | Zobrist hashing for repetition detection |
 | `gno.land/p/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/pool` | parimutuel math |

@@ -55,10 +55,10 @@ func createGame(actor address, label, mode, white, black string, startPly int, w
 		panic("kibitz: betting window must be 10..3600 seconds")
 	}
 	lastGameID++
-	pos := chess.NewPosition()
+	pos := slim(chess.NewPosition())
 	g := &Game{
 		ID: lastGameID, Label: label, Mode: mode, White: white, Black: black,
-		Pos: pos, FEN: pos.EncodeFEN(), StartPly: startPly, WindowSec: windowSec,
+		Pos: pos, FEN: fenAt(pos, 0), StartPly: startPly, WindowSec: windowSec,
 		Status: GameLive, CreatedAt: now,
 	}
 	games.Set(key(g.ID), g)
@@ -144,8 +144,8 @@ func openMarket(actor address, gameID, ply int, fen string, ucis, sans []string,
 		OpenedAt: now, OpenedHeight: height, CloseAt: now + g.WindowSec,
 		Status: StatusOpen, Winner: -1,
 	}
-	copy(m.Outs[:], outcomes)
-	markets.Set(key(m.ID), m)
+	m.Outs = packOutcomes(outcomes)
+	putMarket(m)
 	g.Markets = append(g.Markets, m.ID)
 	g.OpenMarket = m.ID
 	chain.Emit("MarketOpened", "market", strconv.Itoa(m.ID), "game", strconv.Itoa(gameID), "ply", strconv.Itoa(ply))
@@ -185,8 +185,8 @@ func placeBet(bettor address, marketID, outcome int, amount int64, now int64) {
 	if err := m.book().Add(outcome, amount); err != nil { // overflow check
 		panic("kibitz: " + err.Error())
 	}
-	m.Pools[outcome] += amount
-	s.Amounts[outcome] += amount
+	m.addPool(outcome, amount)
+	s.addAmt(outcome, amount)
 	s.Total += amount
 	getPlayer(bettor).Bets++
 	chain.Emit("BetPlaced", "market", strconv.Itoa(marketID), "outcome", strconv.Itoa(outcome),
@@ -214,9 +214,9 @@ func reportMove(actor address, gameID, ply int, uci, san string, playedAt, now i
 	if err != nil {
 		panic("kibitz: " + uci + ": " + err.Error())
 	}
-	g.Pos = np
-	g.FEN = np.EncodeFEN()
+	g.Pos = slim(np)
 	g.Ply = ply
+	g.FEN = fenAt(g.Pos, ply)
 	g.LastUCI = uci
 	g.LastSAN = clean(san, 10)
 	if g.LastSAN == "" {
@@ -302,7 +302,7 @@ func settle(m *Market, now int64) {
 		if s.Refund {
 			payout = st.Total
 		} else {
-			payout, err = s.Payout(st.Amounts[m.Winner])
+			payout, err = s.Payout(st.amt(m.Winner))
 			if err != nil {
 				panic("kibitz: " + err.Error())
 			}
@@ -313,7 +313,7 @@ func settle(m *Market, now int64) {
 		pl := getPlayer(a)
 		pl.Staked += st.Total
 		pl.PnL += payout - st.Total
-		if !s.Refund && st.Amounts[m.Winner] > 0 {
+		if !s.Refund && st.amt(m.Winner) > 0 {
 			pl.Wins++
 		}
 	}
@@ -534,6 +534,29 @@ func setName(actor address, name string) {
 }
 
 // ---- helpers -------------------------------------------------------------
+
+// slim drops the position's move history, keeping only its parity: the
+// engine reads Moves just for whose turn it is (and the FEN move number,
+// which fenAt writes from the ply instead). On chain every stored Move is
+// its own object, so a full history (and NewPosition's 80-move preallocation)
+// cost tens of KB of storage deposit per game.
+func slim(p chess.Position) chess.Position {
+	if n := len(p.Moves); n%2 == 1 {
+		p.Moves = []chess.Move{p.Moves[n-1]}
+	} else {
+		p.Moves = nil
+	}
+	return p
+}
+
+// fenAt encodes p with the full-move number for ply plies played.
+func fenAt(p chess.Position, ply int) string {
+	parts := strings.Fields(p.EncodeFEN())
+	if len(parts) == 6 {
+		parts[5] = strconv.Itoa(ply/2 + 1)
+	}
+	return strings.Join(parts, " ")
+}
 
 func logAudit(actor address, now int64, msg string) {
 	auditSeq++
