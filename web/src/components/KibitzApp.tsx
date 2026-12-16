@@ -15,6 +15,8 @@ import { activityOf, busiestGame, etaText, pickerGames, secondsToNext, upNext, t
 import { CrowdBar, EventCard, Scoresheet, ThemePicker, UpNext } from "./Broadcast";
 import { ScheduleBanner } from "./Schedule";
 import { Intro } from "./Intro";
+import { MyBets } from "./MyBets";
+import { useMyBets, type MyBet } from "@/lib/mybets";
 import { LeaderTable } from "./LeaderTable";
 import { Confetti, PlayerPlate, RevealOverlay } from "./Stage";
 
@@ -248,6 +250,17 @@ export default function KibitzApp() {
     setTimeout(() => setToast(null), 5000);
   };
 
+  // My bets: read from the chain, so results reach you on any game, any device.
+  const [betsOpen, setBetsOpen] = useState(false);
+  const onBetSettled = (b: MyBet) => {
+    const pick = b.picks.join(" + ");
+    if (b.state === "won") flash("ok", `🎯 ${pick} was right! +${gnot(b.payout - b.staked, 4)} GNOT (${gnot(b.payout, 4)} back to your wallet)`);
+    else if (b.state === "lost") flash("err", `${pick} lost: the move was ${b.playedSan}. −${gnot(b.staked, 4)} GNOT`);
+    else flash("info", `${gnot(b.staked, 4)} GNOT refunded on ${pick}: ${b.voided ? "market voided" : `nobody called ${b.playedSan}`}.`);
+  };
+  const { bets, error: betsError, refresh: refreshBets } = useMyBets(addr, games, onBetSettled);
+  const betsPending = bets?.filter((b) => b.state === "open" || b.state === "waiting").length ?? 0;
+
   async function onConnect() {
     try {
       setAddr(await connect());
@@ -275,6 +288,8 @@ export default function KibitzApp() {
       makeCall({ market: market.id, pick, san: outcomeSan(market, pick), kind: "bet", amount });
       flash("ok", `Locked in: ${amount} GNOT on ${outcomeSan(market, pick)}`);
       await Promise.all([loadGame(market.gameId), loadWallet(addr)]);
+      // The indexer lags a block or two behind.
+      setTimeout(refreshBets, 4000);
     } catch (e) {
       flash("err", (e as Error).message);
     } finally {
@@ -378,6 +393,7 @@ export default function KibitzApp() {
     <div className="relative z-10 min-h-screen text-white">
       <Header
         addr={addr} balance={balance} walletFound={walletFound} onConnect={onConnect} onDisconnect={onDisconnect}
+        onMyBets={() => setBetsOpen(true)} betsPending={betsPending}
         streak={stats.streak} made={stats.made} wins={stats.wins}
         live={game?.status === "live"} mode={game?.mode} onHelp={() => setIntroOpen(true)}
       />
@@ -387,6 +403,10 @@ export default function KibitzApp() {
           ${toast.kind === "ok" ? "bg-emerald-500/95 text-black ring-emerald-300" : toast.kind === "err" ? "bg-rose-600/95 ring-rose-400" : "bg-ink-700/95 ring-white/15"}`}>
           {toast.text}
         </div>
+      )}
+      {betsOpen && addr && (
+        <MyBets bets={bets} error={betsError} games={games} onClose={() => setBetsOpen(false)}
+          onPick={(id) => { setBetsOpen(false); pickGame(id); }} />
       )}
       {reveal && revealVerdict === "win" && <Confetti burstKey={reveal.id} />}
 
@@ -593,8 +613,9 @@ function splitResult(r: string): [string | undefined, string | undefined] {
   return [undefined, undefined];
 }
 
-function Header({ addr, balance, walletFound, onConnect, onDisconnect, streak, made, wins, live, mode, onHelp }: {
+function Header({ addr, balance, walletFound, onConnect, onDisconnect, onMyBets, betsPending, streak, made, wins, live, mode, onHelp }: {
   addr: string | null; balance: number | null; walletFound: boolean; onConnect: () => void; onDisconnect: () => void;
+  onMyBets: () => void; betsPending: number;
   streak: number; made: number; wins: number; live: boolean; mode?: string; onHelp: () => void;
 }) {
   return (
@@ -626,7 +647,15 @@ function Header({ addr, balance, walletFound, onConnect, onDisconnect, streak, m
           <NetworkSwitch />
           <button onClick={onHelp} className="hidden rounded-full px-3 py-1.5 text-xs font-semibold text-white/60 hover:bg-white/5 hover:text-white sm:block">How to play</button>
           {addr ? (
-            <WalletMenu addr={addr} balance={balance} onDisconnect={onDisconnect} />
+            <>
+              <button onClick={onMyBets} className="relative whitespace-nowrap rounded-full bg-white/5 px-3 py-1.5 text-xs font-semibold text-white/80 ring-1 ring-white/10 transition hover:bg-white/10 hover:text-white">
+                My bets
+                {betsPending > 0 && (
+                  <span className="ml-1.5 rounded-full bg-gold px-1.5 py-px text-[10px] font-black text-black" title="Bets waiting for a result">{betsPending}</span>
+                )}
+              </button>
+              <WalletMenu addr={addr} balance={balance} onDisconnect={onDisconnect} onMyBets={onMyBets} />
+            </>
           ) : (
             <button onClick={onConnect} className="whitespace-nowrap rounded-full bg-white px-4 py-2 text-xs font-bold text-black transition hover:bg-gold">
               {walletFound ? "Connect Adena" : "Connect wallet"}
@@ -639,7 +668,7 @@ function Header({ addr, balance, walletFound, onConnect, onDisconnect, streak, m
 }
 
 /** The connected wallet: a chip that opens a small menu (copy, disconnect). */
-function WalletMenu({ addr, balance, onDisconnect }: { addr: string; balance: number | null; onDisconnect: () => void }) {
+function WalletMenu({ addr, balance, onDisconnect, onMyBets }: { addr: string; balance: number | null; onDisconnect: () => void; onMyBets: () => void }) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -671,6 +700,9 @@ function WalletMenu({ addr, balance, onDisconnect }: { addr: string; balance: nu
       {open && (
         <div role="menu" className="fade-up absolute right-0 top-full z-50 mt-2 w-56 overflow-hidden rounded-xl bg-ink-800/95 p-1 text-sm shadow-2xl ring-1 ring-white/10 backdrop-blur-xl">
           <div className="px-3 py-2 font-mono text-[11px] text-white/45 break-all">{addr}</div>
+          <button role="menuitem" onClick={() => { setOpen(false); onMyBets(); }} className="w-full rounded-lg px-3 py-2 text-left text-white/80 hover:bg-white/5">
+            My bets
+          </button>
           <button role="menuitem" onClick={copy} className="w-full rounded-lg px-3 py-2 text-left text-white/80 hover:bg-white/5">
             {copied ? "✓ Copied" : "Copy address"}
           </button>

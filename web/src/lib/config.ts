@@ -32,6 +32,8 @@ export type Network = {
   gnoweb: string;
   /** Real money: bets use mainnet GNOT. */
   real: boolean;
+  /** tx-indexer GraphQL endpoint: a wallet's own bets ("My bets"). */
+  indexer: string;
 };
 
 export const NETWORKS: Record<NetworkId, Network> = {
@@ -44,6 +46,7 @@ export const NETWORKS: Record<NetworkId, Network> = {
     realm: env.NEXT_PUBLIC_KIBITZ_REALM ?? "gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/v5", // v5: empty markets not stored, settled ones pruned
     gnoweb: env.NEXT_PUBLIC_KIBITZ_GNOWEB ?? "https://onyx.testnets.gno.land",
     real: false,
+    indexer: env.NEXT_PUBLIC_KIBITZ_INDEXER ?? "https://indexer.onyx.testnets.gno.land/graphql/query",
   },
   mainnet: {
     id: "mainnet",
@@ -54,6 +57,7 @@ export const NETWORKS: Record<NetworkId, Network> = {
     realm: "gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz",
     gnoweb: "https://gno.land",
     real: true,
+    indexer: "https://indexer.gno.land/graphql/query",
   },
 };
 
