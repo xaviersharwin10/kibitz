@@ -20,7 +20,7 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { call, chainNow, listKeys, qjson, resolveGas, TxError } from "./chain.ts";
+import { call, callBatch, chainNow, listKeys, qjson, resolveGas, TxError } from "./chain.ts";
 import { config } from "./config.ts";
 import { Engine } from "./engine.ts";
 import { LiveSource, ReplaySource, type MoveSource } from "./sources.ts";
@@ -110,6 +110,10 @@ async function resolveDue(): Promise<number> {
 
 // ---- the game loop -----------------------------------------------------------
 
+// Catch-up batches: a ReportMove uses ~25-35M gas, a block allows 3B.
+const CATCHUP_BATCH = 16;
+const CATCHUP_GAS = 45_000_000;
+
 async function runGame(source: MoveSource, gameId: number, opts: { movetime: number; mode: "replay" | "live"; settle?: boolean }) {
   const engine = new Engine();
   const resolver = setInterval(() => void resolveDue().catch((e) => log("resolver:", e.message)), 15_000);
@@ -121,6 +125,27 @@ async function runGame(source: MoveSource, gameId: number, opts: { movetime: num
         break;
       }
       const next = g.ply + 1;
+
+      // 0. a live game joined late: the realm checks every move from the start
+      //    position, so send the moves already on the board, many per
+      //    transaction, until it has caught up with the real board.
+      if (opts.mode === "live" && !g.openMarket && source.played?.(next + 1)) {
+        const batch: (string | number)[][] = [];
+        for (let n = next; batch.length < CATCHUP_BATCH && source.played(n); n++) {
+          const p = await source.get(n);
+          if (!p) break;
+          batch.push([gameId, n, p.uci, p.san, p.seenAt ?? 0]);
+        }
+        if (batch.length > 1) {
+          try {
+            await callBatch(config.keys.relayer, "ReportMove", batch, CATCHUP_GAS);
+            log(`catching up: reported plies ${next}..${next + batch.length - 1} in one tx`);
+            continue;
+          } catch (e) {
+            log(`catch-up batch failed (${(e as Error).message}); one move at a time instead`);
+          }
+        }
+      }
 
       // 1. open the market for the next ply (top 3 Stockfish candidates)
       let market: MarketView | null = g.openMarket ? await qjson<MarketView>(`MarketJSON(${g.openMarket})`) : null;

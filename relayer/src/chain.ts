@@ -4,6 +4,9 @@
 // account sequence numbers never collide; failures retry with backoff.
 
 import { execFileSync, spawn } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { config, keyPassword } from "./config.ts";
 
 const log = (...a: unknown[]) => console.log(new Date().toISOString(), "[chain]", ...a);
@@ -182,6 +185,81 @@ async function callNow(
     const wait = 1500 * 2 ** attempt;
     log(`${keyName} ${func} failed (${msg}); retry ${attempt + 1}/${retries} in ${wait}ms`);
     await sleep(wait);
+  }
+}
+
+/**
+ * Several calls to one realm function in a single transaction, e.g. the
+ * moves of a live game the relayer joined late. Each message is still an
+ * ordinary direct call that the realm checks on its own; the transaction is
+ * atomic, so either every call lands or none does. Shares the per-key queue
+ * with call(), so sequence numbers never collide.
+ */
+export function callBatch(keyName: string, func: string, argsList: (string | number | boolean)[][], gasEach = GAS[func] ?? 50_000_000): Promise<TxResult> {
+  const prev = queues.get(keyName) ?? Promise.resolve();
+  const next = prev.catch(() => {}).then(() => callBatchNow(keyName, func, argsList, gasEach));
+  queues.set(keyName, next);
+  return next;
+}
+
+const addrCache = new Map<string, string>();
+function keyAddr(name: string): string {
+  if (!addrCache.has(name)) {
+    const m = listKeys().match(new RegExp(`\\d+\\. ${name} \\([^)]*\\) - addr: (g1[0-9a-z]+)`));
+    if (!m) throw new Error(`key ${name} not found in gnokey`);
+    addrCache.set(name, m[1]);
+  }
+  return addrCache.get(name)!;
+}
+
+async function callBatchNow(keyName: string, func: string, argsList: (string | number | boolean)[][], gasEach: number): Promise<TxResult> {
+  const caller = keyAddr(keyName);
+  const gas = gasEach * argsList.length;
+  const tx = {
+    msg: argsList.map((args) => ({
+      "@type": "/vm.m_call", caller, send: "", max_deposit: config.maxDeposit,
+      pkg_path: config.realm, func, args: args.map(String),
+    })),
+    fee: { gas_wanted: String(gas), gas_fee: `${Math.ceil((gas / 1000) * config.gasPricePer1000)}ugnot` },
+    signatures: null,
+    memo: "",
+  };
+  const dir = mkdtempSync(join(tmpdir(), "kibitz-tx-"));
+  const file = join(dir, "tx.json");
+  try {
+    for (let attempt = 0; ; attempt++) {
+      const node = rpc();
+      let msg: string;
+      try {
+        const acc = JSON.parse(await abciQuery("auth/accounts/" + caller, "")).BaseAccount;
+        writeFileSync(file, JSON.stringify(tx));
+        let r = await run(config.gnokey, ["sign", "-tx-path", file, "-chainid", config.chainId, "-account-number", acc.account_number,
+          "-account-sequence", acc.sequence, "-home", config.gnoHome, "-insecure-password-stdin", keyName], keyPassword(keyName) + "\n");
+        for (let i = 0; i < 40 && KEYBASE_LOCKED.test(r.out); i++) {
+          await sleep(250 + Math.random() * 750);
+          r = await run(config.gnokey, ["sign", "-tx-path", file, "-chainid", config.chainId, "-account-number", acc.account_number,
+            "-account-sequence", acc.sequence, "-home", config.gnoHome, "-insecure-password-stdin", keyName], keyPassword(keyName) + "\n");
+        }
+        if (r.code !== 0) throw new Error(extractError(r.out));
+        const b = await run(config.gnokey, ["broadcast", file, "-remote", gnokeyRemote(node)], "");
+        if (b.code === 0 && /TX HASH:\s+\S+/.test(b.out) && !/--= Error =--/.test(b.out)) {
+          const num = (re: RegExp) => Number(b.out.match(re)?.[1] ?? 0);
+          const res: TxResult = { ok: true, gasUsed: num(/GAS USED:\s+(\d+)/), storageFee: num(/STORAGE FEE:\s+(\d+)ugnot/), data: "", hash: b.out.match(/TX HASH:\s+(\S+)/)?.[1] ?? "" };
+          log(`${keyName} ${func} x${argsList.length} (${argsList[0].join(", ")} .. ply ${argsList[argsList.length - 1][1]}) ok gas=${res.gasUsed}`);
+          return res;
+        }
+        msg = extractError(b.out);
+      } catch (e) {
+        msg = (e as Error).message;
+      }
+      if (PERMANENT.test(msg) || attempt >= 4) throw new TxError(func, msg);
+      if (NETWORK_ERR.test(msg)) failover(node, msg);
+      const wait = 1500 * 2 ** attempt;
+      log(`${keyName} ${func} x${argsList.length} failed (${msg}); retry ${attempt + 1}/4 in ${wait}ms`);
+      await sleep(wait);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 }
 

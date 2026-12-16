@@ -467,6 +467,13 @@ export default function KibitzApp() {
                 </div>
               ) : game.markets.length > 0 ? (
                 <div className="glass h-80 animate-pulse rounded-2xl" aria-label="Loading the market" />
+              ) : game.mode === "live" && game.ply >= game.startPly ? (
+                // Joined a game already under way: the relayer is sending the
+                // moves so far (the realm checks each one) before opening calls.
+                <div className="glass rounded-2xl p-6 text-white/60">
+                  <div className="font-display text-2xl italic text-white">Syncing with the live board</div>
+                  <p className="mt-2 text-sm">Every move so far is being checked on-chain (move {plyMove(game.ply)} done). Calls open as soon as the board here matches the real one.</p>
+                </div>
               ) : (
                 <div className="glass rounded-2xl p-6 text-white/60">
                   <div className="font-display text-2xl italic text-white">The opening</div>
