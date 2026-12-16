@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, gnot, shortAddr, type Claimable, type Game, type Leaderboard, type Market, type Params } from "@/lib/chain";
-import { callRealm, connect, existing, hasAdena } from "@/lib/adena";
+import { callRealm, connect, disconnect, existing, hasAdena } from "@/lib/adena";
 import { callStats, useCalls } from "@/lib/calls";
 import { config, realmWebPath, switchNetwork } from "@/lib/config";
 import { useNetwork } from "@/lib/useNetwork";
@@ -256,6 +256,14 @@ export default function KibitzApp() {
     }
   }
 
+  async function onDisconnect() {
+    await disconnect();
+    setAddr(null);
+    setBalance(null);
+    setClaims([]);
+    flash("info", "Wallet disconnected.");
+  }
+
   const outcomeSan = (m: Market, i: number) => (i === m.outcomes.length - 1 ? "something else" : m.outcomes[i].san);
 
   async function onBet() {
@@ -369,7 +377,7 @@ export default function KibitzApp() {
   return (
     <div className="relative z-10 min-h-screen text-white">
       <Header
-        addr={addr} balance={balance} walletFound={walletFound} onConnect={onConnect}
+        addr={addr} balance={balance} walletFound={walletFound} onConnect={onConnect} onDisconnect={onDisconnect}
         streak={stats.streak} made={stats.made} wins={stats.wins}
         live={game?.status === "live"} mode={game?.mode} onHelp={() => setIntroOpen(true)}
       />
@@ -585,8 +593,8 @@ function splitResult(r: string): [string | undefined, string | undefined] {
   return [undefined, undefined];
 }
 
-function Header({ addr, balance, walletFound, onConnect, streak, made, wins, live, mode, onHelp }: {
-  addr: string | null; balance: number | null; walletFound: boolean; onConnect: () => void;
+function Header({ addr, balance, walletFound, onConnect, onDisconnect, streak, made, wins, live, mode, onHelp }: {
+  addr: string | null; balance: number | null; walletFound: boolean; onConnect: () => void; onDisconnect: () => void;
   streak: number; made: number; wins: number; live: boolean; mode?: string; onHelp: () => void;
 }) {
   return (
@@ -618,11 +626,7 @@ function Header({ addr, balance, walletFound, onConnect, streak, made, wins, liv
           <NetworkSwitch />
           <button onClick={onHelp} className="hidden rounded-full px-3 py-1.5 text-xs font-semibold text-white/60 hover:bg-white/5 hover:text-white sm:block">How to play</button>
           {addr ? (
-            <span className="flex items-center gap-2 rounded-full bg-white/5 py-1 pl-1 pr-3 text-xs ring-1 ring-white/10">
-              <span className="h-6 w-6 rounded-full bg-gradient-to-br from-[#ff7a59] to-[#f5c451]" />
-              <span className="font-mono text-white/70">{shortAddr(addr)}</span>
-              <span className="font-mono font-bold text-gold-soft">{balance == null ? "…" : gnot(balance)} GNOT</span>
-            </span>
+            <WalletMenu addr={addr} balance={balance} onDisconnect={onDisconnect} />
           ) : (
             <button onClick={onConnect} className="whitespace-nowrap rounded-full bg-white px-4 py-2 text-xs font-bold text-black transition hover:bg-gold">
               {walletFound ? "Connect Adena" : "Connect wallet"}
@@ -631,6 +635,51 @@ function Header({ addr, balance, walletFound, onConnect, streak, made, wins, liv
         </div>
       </div>
     </header>
+  );
+}
+
+/** The connected wallet: a chip that opens a small menu (copy, disconnect). */
+function WalletMenu({ addr, balance, onDisconnect }: { addr: string; balance: number | null; onDisconnect: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", close); };
+  }, [open]);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(addr); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* ignore */ }
+  };
+  return (
+    <div ref={ref} className="relative">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        className="flex items-center gap-2 rounded-full bg-white/5 py-1 pl-1 pr-3 text-xs ring-1 ring-white/10 transition hover:bg-white/10"
+      >
+        <span className="h-6 w-6 rounded-full bg-gradient-to-br from-[#ff7a59] to-[#f5c451]" />
+        <span className="font-mono text-white/70">{shortAddr(addr)}</span>
+        <span className="font-mono font-bold text-gold-soft">{balance == null ? "…" : gnot(balance)} GNOT</span>
+        <span className={`text-[9px] text-white/40 transition ${open ? "rotate-180" : ""}`}>▼</span>
+      </button>
+      {open && (
+        <div role="menu" className="fade-up absolute right-0 top-full z-50 mt-2 w-56 overflow-hidden rounded-xl bg-ink-800/95 p-1 text-sm shadow-2xl ring-1 ring-white/10 backdrop-blur-xl">
+          <div className="px-3 py-2 font-mono text-[11px] text-white/45 break-all">{addr}</div>
+          <button role="menuitem" onClick={copy} className="w-full rounded-lg px-3 py-2 text-left text-white/80 hover:bg-white/5">
+            {copied ? "✓ Copied" : "Copy address"}
+          </button>
+          <button role="menuitem" onClick={() => { setOpen(false); onDisconnect(); }} className="w-full rounded-lg px-3 py-2 text-left font-semibold text-rose-300 hover:bg-rose-500/10">
+            Disconnect
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 

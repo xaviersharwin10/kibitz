@@ -1,5 +1,18 @@
 @import "tailwindcss";
 
+/* Tailwind v4 gives buttons the default cursor; make everything clickable look it. */
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="radio"],
+  summary,
+  label[for],
+  select {
+    cursor: pointer;
+  }
+  button:disabled { cursor: not-allowed; }
+}
+
 @theme inline {
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
