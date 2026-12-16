@@ -7,9 +7,11 @@
 //
 // Like the replay showcase, Kibitz runs one real game at a time: a handful
 // of visitors in one market beat many empty markets. So the schedule takes
-// board 1 of the top-tier classical broadcasts on Lichess, keeps games
-// where both players are rated MIN_ELO+, and drops overlaps: at most five,
-// soonest first.
+// board 1 of the top classical broadcasts on Lichess, soonest first, and
+// marks which get markets (one ordinary game per slot, see Match.markets). Matches that draw a crowd (super-GMs, famous
+// players, Lichess's best-tier events) are marked featured: they are
+// highlighted in the app, never dropped for overlapping, and the relayer
+// goes live on them even while another game runs.
 
 export type Match = {
   /** Lichess broadcast round id (the stream to follow). */
@@ -32,6 +34,11 @@ export type Match = {
   url: string;
   /** The game's label on chain, once both players are known. */
   label?: string;
+  /** A match that draws a crowd, and why (shown as a badge). */
+  featured?: string;
+  /** Kibitz opens markets on it: one ordinary game per time slot (the
+   *  strongest), plus every featured one. The rest are listed to watch. */
+  markets: boolean;
 };
 
 type TopEntry = {
@@ -43,11 +50,29 @@ type RoundGame = { id: string; status?: string; players?: { name: string; rating
 /** How long a classical game is assumed to take, for "doesn't overlap". */
 export const SLOT_SEC = 5 * 3600;
 const HORIZON_SEC = 7 * 86400;
-const MAX_MATCHES = 5;
-/** Elite games only: Lichess's top editorial tier, and both players on
- *  board 1 rated at least this (FIDE classical). */
-const MIN_TIER = 4;
-export const MIN_ELO = 2600;
+const MAX_MATCHES = 10;
+const MAX_FETCH = 12;
+/** Both players at least this (FIDE classical) is a super-GM game. */
+export const SUPER_GM_ELO = 2700;
+/** Lichess broadcast tiers: 3 normal, 4 high, 5 best. */
+const BEST_TIER = 5;
+/** Names that fill a broadcast's chat on their own: current elite and
+ *  household names (surnames, lower case). */
+const STARS = new Set([
+  "carlsen", "nakamura", "caruana", "gukesh", "firouzja", "nepomniachtchi", "ding", "praggnanandhaa",
+  "erigaisi", "abdusattorov", "sindarov", "giri", "so", "vachier-lagrave", "aronian", "anand",
+  "keymer", "rapport", "duda", "mamedyarov", "wei", "niemann", "dubov", "vidit", "hou", "ju",
+]);
+const isStar = (name?: string) => !!name && STARS.has(lastName(name).toLowerCase());
+
+/** Why a match is featured, or undefined. */
+function featuredWhy(e: TopEntry, white?: { name: string; rating?: number }, black?: { name: string; rating?: number }): string | undefined {
+  if (white && black && Math.min(white.rating ?? 0, black.rating ?? 0) >= SUPER_GM_ELO) return "Super-GM clash";
+  if (isStar(white?.name) || isStar(black?.name)) return "Star player";
+  if (!white && e.tour.info?.players?.split(",").some((n) => isStar(n.trim()))) return "Star players";
+  if ((e.tour.tier ?? 0) >= BEST_TIER) return "Top event";
+  return undefined;
+}
 
 /** "Sindarov, Javokhir" -> "Sindarov"; "Gukesh D" -> "Gukesh". */
 export const lastName = (n: string) => (n.includes(",") ? n.split(",")[0] : n.split(" ")[0]).trim();
@@ -75,7 +100,7 @@ function eligible(e: TopEntry): boolean {
   return (
     !!e.round?.startsAt &&
     !e.round.finished &&
-    (e.tour.tier ?? 0) >= MIN_TIER &&
+    (e.tour.tier ?? 0) >= 3 &&
     e.tour.info?.fideTC === "standard" &&
     !/freestyle|960|fischer/i.test(e.tour.name)
   );
@@ -99,25 +124,29 @@ export async function fetchSchedule(
   const start = (e: TopEntry) => Math.floor(e.round!.startsAt! / 1000);
   const candidates = entries
     .filter((e) => start(e) <= now + HORIZON_SEC && start(e) > now - SLOT_SEC)
-    // Bettable now first, then the strongest events, then the soonest.
-    .sort((a, b) => Number(start(b) <= now) - Number(start(a) <= now) || (b.tour.tier ?? 0) - (a.tour.tier ?? 0) || start(a) - start(b));
+    // Likely crowd-pullers first (known before fetching pairings), then
+    // bettable now, then the strongest events, then the soonest.
+    .sort((a, b) => Number(!!featuredWhy(b)) - Number(!!featuredWhy(a)) || Number(start(b) <= now) - Number(start(a) <= now) ||
+      (b.tour.tier ?? 0) - (a.tour.tier ?? 0) || start(a) - start(b))
+    .slice(0, MAX_FETCH); // one Lichess request each: stay polite
 
   const picked: Match[] = [];
   for (const e of candidates) {
-    if (picked.length >= MAX_MATCHES) break;
     const s = start(e);
-    if (picked.some((m) => Math.abs(m.startsAt - s) < SLOT_SEC)) continue;
     const r = e.round!;
     const m: Match = {
       roundId: r.id, event: e.tour.name, round: r.name, startsAt: s, live: s <= now,
-      players: e.tour.info?.players, url: r.url,
+      players: e.tour.info?.players, url: r.url, markets: false,
     };
     const board = await boardOne(get, r.id).catch(() => null);
     if (m.live && board && board.status && board.status !== "*") continue; // that game is over
     const [w, b] = board?.players ?? [];
-    // Once pairings are out, keep only elite games (an unrated player fails).
-    if (board && w?.name && b?.name && Math.min(w.rating ?? 0, b.rating ?? 0) < MIN_ELO) continue;
-    if (board && w?.name && b?.name) {
+    const paired = !!(board && w?.name && b?.name);
+    m.featured = featuredWhy(e, paired ? w : undefined, paired ? b : undefined);
+    if (!m.featured && picked.length >= MAX_MATCHES) continue;
+    // Markets: one ordinary game per slot, and every featured one.
+    m.markets = !!m.featured || !picked.some((x) => x.markets && !x.featured && Math.abs(x.startsAt - s) < SLOT_SEC);
+    if (paired) {
       Object.assign(m, {
         gameId: board.id, white: w.name, black: b.name, whiteElo: w.rating, blackElo: b.rating,
         label: matchLabel(m.event, m.round, w.name, b.name),

@@ -355,33 +355,40 @@ const lichessGet = (u: string) =>
   fetch(u, { headers: { "User-Agent": "kibitz-relayer/0.1 (hackathon project)" }, signal: AbortSignal.timeout(20_000) });
 
 async function liveDirector(opt: { window: number; movetime: number; startPly?: number }) {
-  let running: string | null = null;
+  // Usually one real game at a time (one busy market beats several empty
+  // ones), but a featured game (super-GMs, star players) goes live as soon
+  // as it starts, even next to another.
+  const running = new Set<string>();
   for (;;) {
-    if (!running) {
-      try {
-        const schedule = await fetchSchedule(lichessGet);
-        const labels = schedule.map((m) => m.label).filter((l): l is string => !!l);
-        // A live game left on chain by an earlier run that is no longer on
-        // the schedule (its game ended while we were down): close it, so
-        // the app doesn't show a frozen "live" board.
+    try {
+      const schedule = await fetchSchedule(lichessGet);
+      const labels = schedule.map((m) => m.label).filter((l): l is string => !!l);
+      // A live game left on chain by an earlier run that is no longer on
+      // the schedule (its game ended while we were down): close it, so
+      // the app doesn't show a frozen "live" board.
+      if (running.size === 0) {
         for (const g of (await recentGames()).filter((g) => g.mode === "live" && g.status === "live")) {
           if (labels.some((l) => sameLabel(l, g.label))) continue;
           log(`live: closing stale game #${g.id} (${g.label})`);
           await call(config.keys.relayer, "EndGame", [g.id, "*"]);
         }
-        const m = schedule.find((m) => m.live && m.gameId && m.label);
-        if (m) {
-          running = m.label!;
-          void runLive(m, opt)
-            .catch((e) => log(`live: ${m.label} stopped (${(e as Error).message}); will pick it up again`))
-            .finally(() => (running = null));
-        } else if (schedule[0]) {
-          const s = schedule[0];
-          log(`live: nothing on now; next ${s.label ?? s.event + " " + s.round} at ${new Date(s.startsAt * 1000).toISOString()}`);
-        }
-      } catch (e) {
-        log("live: schedule:", (e as Error).message);
       }
+      const live = schedule.filter((m) => m.markets && m.live && m.gameId && m.label && !running.has(m.label));
+      const pick = [...live.filter((m) => m.featured), ...(running.size === 0 ? live.filter((m) => !m.featured).slice(0, 1) : [])];
+      for (const m of pick) {
+        const label = m.label!;
+        running.add(label);
+        if (m.featured) log(`live: featured (${m.featured}): ${label}`);
+        void runLive(m, opt)
+          .catch((e) => log(`live: ${label} stopped (${(e as Error).message}); will pick it up again`))
+          .finally(() => running.delete(label));
+      }
+      if (running.size === 0 && !pick.length && schedule[0]) {
+        const s = schedule[0];
+        log(`live: nothing on now; next ${s.label ?? s.event + " " + s.round} at ${new Date(s.startsAt * 1000).toISOString()}`);
+      }
+    } catch (e) {
+      log("live: schedule:", (e as Error).message);
     }
     await sleep(120_000);
   }
