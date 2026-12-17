@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, gnot, shortAddr, type Claimable, type Game, type Leaderboard, type Market, type Params } from "@/lib/chain";
 import { callRealm, connect, disconnect, existing, hasAdena } from "@/lib/adena";
 import { callStats, useCalls } from "@/lib/calls";
-import { config, realmWebPath, switchNetwork } from "@/lib/config";
+import { config, realmWebPath, switchNetwork, txUrl } from "@/lib/config";
 import { useNetwork } from "@/lib/useNetwork";
 import NetworkSwitch from "./NetworkSwitch";
 import { useBoardTheme } from "@/lib/prefs";
@@ -69,7 +69,7 @@ export default function KibitzApp() {
   const [hovered, setHovered] = useState<number | null>(null);
   const [amount, setAmount] = useState(1);
   const [busy, setBusy] = useState(false);
-  const [toast, setToast] = useState<{ kind: "ok" | "err" | "info"; text: string } | null>(null);
+  const [toast, setToast] = useState<{ kind: "ok" | "err" | "info"; text: string; tx?: string } | null>(null);
   const [rpcError, setRpcError] = useState<string | null>(null);
   const [introOpen, setIntroOpen] = useState(false);
   const { calls, makeCall, settle } = useCalls();
@@ -246,9 +246,12 @@ export default function KibitzApp() {
     return () => { clearTimeout(first); clearInterval(t); };
   }, [addr, loadWallet]);
 
-  const flash = (kind: "ok" | "err" | "info", text: string) => {
-    setToast({ kind, text });
-    setTimeout(() => setToast(null), 5000);
+  // tx: a transaction hash to link on gnoscan. Those toasts stay a bit longer, to be tapped.
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flash = (kind: "ok" | "err" | "info", text: string, tx?: string) => {
+    setToast({ kind, text, tx });
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), tx ? 9000 : 5000);
   };
 
   // My bets: read from the chain, so results reach you on any game, any device.
@@ -257,11 +260,16 @@ export default function KibitzApp() {
   const relayer = useRelayerWake();
   const onBetSettled = (b: MyBet) => {
     const pick = b.picks.join(" + ");
-    if (b.state === "won") flash("ok", `🎯 ${pick} was right! +${gnot(b.payout - b.staked, 4)} GNOT (${gnot(b.payout, 4)} back to your wallet)`);
-    else if (b.state === "lost") flash("err", `${pick} lost: the move was ${b.playedSan}. −${gnot(b.staked, 4)} GNOT`);
-    else flash("info", `${gnot(b.staked, 4)} GNOT refunded on ${pick}: ${b.voided ? "market voided" : `nobody called ${b.playedSan}`}.`);
+    // Already paid by the time we noticed? Link the payout; else the bet (the payout toast follows).
+    const tx = b.payoutTx ?? b.betTxs[b.betTxs.length - 1];
+    if (b.state === "won") flash("ok", `🎯 ${pick} was right! +${gnot(b.payout - b.staked, 4)} GNOT (${gnot(b.payout, 4)} back to your wallet)`, tx);
+    else if (b.state === "lost") flash("err", `${pick} lost: the move was ${b.playedSan}. −${gnot(b.staked, 4)} GNOT`, tx);
+    else flash("info", `${gnot(b.staked, 4)} GNOT refunded on ${pick}: ${b.voided ? "market voided" : `nobody called ${b.playedSan}`}.`, tx);
   };
-  const { bets, error: betsError, refresh: refreshBets } = useMyBets(addr, games, onBetSettled);
+  const onBetPaid = (b: MyBet) => {
+    if (b.payoutTx) flash("ok", `💸 ${gnot(b.payout, 4)} GNOT ${b.state === "refund" ? "refunded" : "paid"} to your wallet (market #${b.market}).`, b.payoutTx);
+  };
+  const { bets, error: betsError, refresh: refreshBets } = useMyBets(addr, games, onBetSettled, onBetPaid);
   const betsPending = bets?.filter((b) => b.state === "open" || b.state === "waiting").length ?? 0;
 
   async function onConnect() {
@@ -287,9 +295,9 @@ export default function KibitzApp() {
     setBusy(true);
     try {
       const ugnot = Math.round(amount * 1_000_000);
-      await callRealm(addr, "Bet", [String(market.id), String(pick)], ugnot);
+      const res = await callRealm(addr, "Bet", [String(market.id), String(pick)], ugnot);
       makeCall({ market: market.id, pick, san: outcomeSan(market, pick), kind: "bet", amount });
-      flash("ok", `Locked in: ${amount} GNOT on ${outcomeSan(market, pick)}`);
+      flash("ok", `Locked in: ${amount} GNOT on ${outcomeSan(market, pick)}`, res?.hash);
       await Promise.all([loadGame(market.gameId), loadWallet(addr)]);
       // The indexer lags a block or two behind.
       setTimeout(refreshBets, 4000);
@@ -317,8 +325,8 @@ export default function KibitzApp() {
     setBusy(true);
     try {
       claimedHere.current.add(id);
-      await callRealm(addr, "Claim", [String(id)]);
-      flash("ok", "Winnings claimed. Sent to your wallet.");
+      const res = await callRealm(addr, "Claim", [String(id)]);
+      flash("ok", "Winnings claimed. Sent to your wallet.", res?.hash);
       await loadWallet(addr);
     } catch (e) {
       flash("err", (e as Error).message);
@@ -405,6 +413,12 @@ export default function KibitzApp() {
         <div className={`fade-up fixed left-1/2 top-20 z-50 w-[min(92vw,420px)] -translate-x-1/2 rounded-xl px-4 py-3 text-sm font-semibold shadow-2xl ring-1
           ${toast.kind === "ok" ? "bg-emerald-500/95 text-black ring-emerald-300" : toast.kind === "err" ? "bg-rose-600/95 ring-rose-400" : "bg-ink-700/95 ring-white/15"}`}>
           {toast.text}
+          {toast.tx && (
+            <a href={txUrl(toast.tx, net)} target="_blank" rel="noreferrer"
+              className={`mt-1 block text-xs font-bold underline underline-offset-2 ${toast.kind === "ok" ? "text-black/70 hover:text-black" : "text-white/80 hover:text-white"}`}>
+              View transaction ↗
+            </a>
+          )}
         </div>
       )}
       {betsOpen && addr && (

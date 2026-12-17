@@ -103,3 +103,13 @@ export function switchNetwork(id: NetworkId) {
 /** The realm's gnoweb page; pass the rendered network (useNetwork) in JSX. */
 export const realmWebPath = (sub = "", n: Network = config) =>
   `${n.gnoweb}/${n.realm.replace(/^gno\.land\//, "")}${sub ? ":" + sub : ""}`;
+
+/**
+ * A transaction on gnoscan, which serves both onyx-1 and gnoland-1. Takes the
+ * base64 hash the indexer returns, or a 64-char hex hash (converted).
+ */
+export function txUrl(hash: string, n: Network = config): string {
+  let h = hash;
+  if (/^[0-9a-f]{64}$/i.test(h)) h = btoa(String.fromCharCode(...h.match(/../g)!.map((x) => parseInt(x, 16))));
+  return `https://gnoscan.io/transactions/details?txhash=${encodeURIComponent(h)}&chainId=${n.chainId}`;
+}

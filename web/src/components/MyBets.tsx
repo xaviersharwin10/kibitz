@@ -3,7 +3,7 @@
 // with what happened. Opened from the wallet menu.
 import { useEffect } from "react";
 import { gnot, signedGnot, type Game } from "@/lib/chain";
-import { config } from "@/lib/config";
+import { config, txUrl } from "@/lib/config";
 import { surname } from "@/lib/moves";
 import { betTotals, type MyBet } from "@/lib/mybets";
 
@@ -74,11 +74,11 @@ export function MyBets({ bets, error, games, onClose, onPick }: {
             const badge = BADGE[b.state];
             const net = b.payout - b.staked;
             return (
+              <div key={b.market} className="rounded-xl bg-white/[0.03] ring-1 ring-white/5 transition hover:bg-white/[0.06]">
               <button
-                key={b.market}
                 disabled={b.gameId == null}
                 onClick={() => b.gameId != null && onPick(b.gameId)}
-                className="w-full rounded-xl bg-white/[0.03] px-4 py-3 text-left ring-1 ring-white/5 transition enabled:hover:bg-white/[0.06]"
+                className="w-full px-4 pb-1.5 pt-3 text-left"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="truncate text-xs text-white/50">
@@ -105,6 +105,21 @@ export function MyBets({ bets, error, games, onClose, onPick }: {
                   </div>
                 )}
               </button>
+              <div className="flex flex-wrap gap-x-3 gap-y-1 px-4 pb-2.5 text-[11px] font-semibold">
+                {b.betTxs.map((h, i) => (
+                  <a key={h} href={txUrl(h)} target="_blank" rel="noreferrer" className="text-sky-300/80 hover:text-sky-200 hover:underline">
+                    {b.betTxs.length > 1 ? `Bet ${i + 1} tx ↗` : "Bet tx ↗"}
+                  </a>
+                ))}
+                {b.payoutTx ? (
+                  <a href={txUrl(b.payoutTx)} target="_blank" rel="noreferrer" className="text-emerald-300/90 hover:text-emerald-200 hover:underline">
+                    {b.state === "refund" ? "Refund tx ↗" : "Payout tx ↗"}
+                  </a>
+                ) : (b.state === "won" || b.state === "refund") && (
+                  <span className="font-normal text-white/35">payout pending…</span>
+                )}
+              </div>
+              </div>
             );
           })}
         </div>

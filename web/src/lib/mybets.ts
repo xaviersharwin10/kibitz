@@ -33,24 +33,29 @@ export type MyBet = {
   /** Voided (e.g. the move came inside the betting window): everyone refunded. */
   voided: boolean;
   height: number;
+  /** The bet transaction(s), base64 hashes (see txUrl). */
+  betTxs: string[];
+  /** The transaction that paid this wallet (auto Payout or Claim), once it has. */
+  payoutTx: string | null;
 };
 
-type BetEvent = { market: number; outcome: number; amount: number; height: number };
+type BetEvent = { market: number; outcome: number; amount: number; height: number; hash: string };
 
-const QUERY = `query($realm: String!, $addr: String!) {
+// Both BetPlaced and Claimed (a payout) carry the bettor's address.
+const QUERY = `query($realm: String!, $addr: String!, $type: String!) {
   getTransactions(
     where: { success: { eq: true }, response: { events: { GnoEvent: {
-      type: { eq: "BetPlaced" }, pkg_path: { eq: $realm },
+      type: { eq: $type }, pkg_path: { eq: $realm },
       attrs: { key: { eq: "bettor" }, value: { eq: $addr } } } } } }
     order: { heightAndIndex: DESC }, limit: 200
-  ) { block_height response { events { ... on GnoEvent { type pkg_path attrs { key value } } } } }
+  ) { hash block_height response { events { ... on GnoEvent { type pkg_path attrs { key value } } } } }
 }`;
 
-async function betEvents(addr: string): Promise<BetEvent[]> {
+async function betEvents(addr: string, type: "BetPlaced" | "Claimed" = "BetPlaced"): Promise<BetEvent[]> {
   const res = await fetch(config.indexer, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ query: QUERY, variables: { realm: config.realm, addr } }),
+    body: JSON.stringify({ query: QUERY, variables: { realm: config.realm, addr, type } }),
     signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) throw new Error(`indexer HTTP ${res.status}`);
@@ -60,11 +65,11 @@ async function betEvents(addr: string): Promise<BetEvent[]> {
   type Ev = { type?: string; pkg_path?: string; attrs?: { key: string; value: string }[] };
   for (const tx of body.data?.getTransactions ?? []) {
     for (const e of (tx.response?.events ?? []) as Ev[]) {
-      if (e.type !== "BetPlaced" || e.pkg_path !== config.realm) continue;
+      if (e.type !== type || e.pkg_path !== config.realm) continue;
       const a = Object.fromEntries((e.attrs ?? []).map((x) => [x.key, x.value]));
       // The filter matches the transaction; check the event is this wallet's.
       if (a.bettor !== addr) continue;
-      out.push({ market: Number(a.market), outcome: Number(a.outcome), amount: Number(a.amount), height: tx.block_height });
+      out.push({ market: Number(a.market), outcome: Number(a.outcome ?? -1), amount: Number(a.amount), height: tx.block_height, hash: tx.hash });
     }
   }
   return out;
@@ -93,7 +98,7 @@ const pickSan = (m: Market | null, i: number) =>
  * Polls a wallet's bets. onSettled fires once per bet whose result becomes
  * known while the page is open (not for results already known on first load).
  */
-export function useMyBets(addr: string | null, games: Game[], onSettled?: (b: MyBet) => void) {
+export function useMyBets(addr: string | null, games: Game[], onSettled?: (b: MyBet) => void, onPaid?: (b: MyBet) => void) {
   // Keyed by wallet, so switching accounts never shows the last one's bets.
   const [state, setState] = useState<{ addr: string; bets: MyBet[] | null; error: string | null } | null>(null);
   // Settled markets never change: keep them. Histories of finished games too.
@@ -102,22 +107,29 @@ export function useMyBets(addr: string | null, games: Game[], onSettled?: (b: My
   const known = useRef<Map<number, BetState> | null>(null);
   const gamesRef = useRef(games);
   const settledRef = useRef(onSettled);
+  const paidRef = useRef(onPaid);
+  const knownPaid = useRef<Set<number> | null>(null);
   useEffect(() => {
     gamesRef.current = games;
     settledRef.current = onSettled;
+    paidRef.current = onPaid;
   });
   const feeBps = useRef<number | null>(null);
 
   const load = useCallback(async (a: string) => {
-    const evs = await betEvents(a);
+    // Payout links are a nice-to-have: an indexer hiccup there must not hide the bets.
+    const [evs, paid] = await Promise.all([betEvents(a), betEvents(a, "Claimed").catch(() => null)]);
     if (feeBps.current == null) feeBps.current = (await api.params()).feeBps;
-    const byMarket = new Map<number, { amounts: number[]; height: number }>();
+    const byMarket = new Map<number, { amounts: number[]; height: number; txs: string[] }>();
     for (const e of evs) {
-      const cur = byMarket.get(e.market) ?? { amounts: [0, 0, 0, 0], height: e.height };
+      const cur = byMarket.get(e.market) ?? { amounts: [0, 0, 0, 0], height: e.height, txs: [] };
       cur.amounts[e.outcome] = (cur.amounts[e.outcome] ?? 0) + e.amount;
       cur.height = Math.max(cur.height, e.height);
+      if (!cur.txs.includes(e.hash)) cur.txs.push(e.hash);
       byMarket.set(e.market, cur);
     }
+    const payTx = new Map<number, string>();
+    for (const e of paid ?? []) if (!payTx.has(e.market)) payTx.set(e.market, e.hash);
     const ids = [...byMarket.keys()];
     const markets = new Map<number, Market>();
     const missing: number[] = [];
@@ -150,7 +162,7 @@ export function useMyBets(addr: string | null, games: Game[], onSettled?: (b: My
       }
     }
     const list: MyBet[] = ids.map((id) => {
-      const { amounts, height } = byMarket.get(id)!;
+      const { amounts, height, txs } = byMarket.get(id)!;
       const m = markets.get(id) ?? null;
       const staked = amounts.reduce((t, x) => t + x, 0);
       const r = m ? payoutOf(m, amounts, feeBps.current ?? 0) : { state: "unknown" as BetState, payout: 0 };
@@ -160,6 +172,7 @@ export function useMyBets(addr: string | null, games: Game[], onSettled?: (b: My
         playedSan: m?.reportedSan ?? "", state: r.state, payout: r.payout,
         final: !!m && (m.status === "resolved" || m.status === "voided"),
         voided: m?.status === "voided", height,
+        betTxs: [...txs].reverse(), payoutTx: payTx.get(id) ?? null,
       };
     }).sort((x, y) => y.height - x.height || y.market - x.market);
 
@@ -171,11 +184,16 @@ export function useMyBets(addr: string | null, games: Game[], onSettled?: (b: My
       }
     }
     known.current = new Map(list.map((b) => [b.market, b.state]));
+    if (paid) {
+      if (knownPaid.current) for (const b of list) if (b.payoutTx && !knownPaid.current.has(b.market)) paidRef.current?.(b);
+      knownPaid.current = new Set(list.filter((b) => b.payoutTx).map((b) => b.market));
+    }
     setState({ addr: a, bets: list, error: null });
   }, []);
 
   useEffect(() => {
     known.current = null;
+    knownPaid.current = null;
     if (!addr) return;
     const run = () => load(addr).catch((e) =>
       setState((s) => ({ addr, bets: s?.addr === addr ? s.bets : null, error: (e as Error).message })));
