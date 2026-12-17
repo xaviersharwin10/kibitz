@@ -10,6 +10,8 @@
 //   KIBITZ_MNEMONIC_RELAYER    required
 //   RELAYER_ARGS               default "--window 60"
 //   PORT                       set by the host
+//   KEEPALIVE                  "on": ping our own public URL (RENDER_EXTERNAL_URL)
+//                              every 10 min, so the free tier never idles us out
 //
 // The key is imported into a fresh gnokey keybase on every boot under a
 // random password, and the mnemonics are removed from the environment the
@@ -156,6 +158,18 @@ createServer((req, res) => {
   };
   res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(body, null, 2));
 }).listen(Number(env.PORT ?? 10000), () => log(`health on :${env.PORT ?? 10000}/health`));
+
+// Render idles a free web service after 15 min without inbound traffic. A
+// request to our own public URL goes out through Render's edge and back in,
+// so it counts; GitHub's scheduled pings arrive hours apart, not every 10 min.
+const selfUrl = env.RENDER_EXTERNAL_URL;
+if (env.KEEPALIVE === "on" && selfUrl) {
+  setInterval(() => {
+    fetch(`${selfUrl}/health`, { signal: AbortSignal.timeout(30_000) })
+      .catch((e) => log("keepalive:", (e as Error).message));
+  }, 10 * 60_000);
+  log(`keepalive: pinging ${selfUrl}/health every 10 min`);
+}
 
 function shutdown() {
   stopping = true;
