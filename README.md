@@ -8,11 +8,14 @@ every pool is other players' money.
 
 ![Kibitz: a market opens, the move lands, the pool pays out](docs/img/kibitz.gif)
 
+**▶ Demo video (2:47):** <https://youtu.be/CKN3C9qKabg>
+
 | | Testnet (`onyx-1`, free GNOT) | **Mainnet (`gnoland-1`, real GNOT)** |
 |---|---|---|
 | Web app | <https://kibitz-tau.vercel.app> | <https://kibitz-tau.vercel.app/?net=mainnet> |
 | gnoweb (no frontend needed) | [`r/…/kibitz/v5`](https://onyx.testnets.gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/v5) | [`r/…/kibitz`](https://gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz) |
 | What you can bet on | live games and famous replays | live games only (replays are free to play) |
+| Code | <https://github.com/xaviersharwin10/kibitz> | same repo |
 
 ---
 
@@ -144,7 +147,7 @@ Real GNOT changes three things:
 
 - **Live games only.** The admin called `SetReplayBets(false)`: the realm rejects bets on replays, and the app offers free calls on them instead.
 - **A relayer that only runs when someone is watching.** Following a game costs gas on every move. On mainnet the relayer sleeps until the web app asks for it (`POST /wake`, sent while a mainnet tab is open and visible), catches up the moves it missed in one batched transaction (each still checked on chain), and goes back to sleep 10 minutes after the last visitor leaves.
-- **A rolling budget, so it never runs dry.** The relayer may spend 4 GNOT up front plus 0.85 GNOT a day; unspent budget carries over, and a session in progress may overdraw by 1 GNOT so nobody is cut off mid-game. The budget is computed from the wallet balance itself, so a restart can't reset it. When it's spent, the app says when markets resume and points to testnet.
+- **A rolling budget, so it never runs dry.** The relayer may spend 7 GNOT up front plus 0.85 GNOT a day; unspent budget carries over, and a session in progress may overdraw by 1 GNOT so nobody is cut off mid-game. The budget is computed from the wallet balance itself, so a restart can't reset it. When it's spent, the app says when markets resume and points to testnet.
 
 ## On chain
 
@@ -234,7 +237,7 @@ scripts/capture.ts   Lichess broadcast capture
 data/captures/       WCC 2026 games 1–13 (PGN + timestamped stream)
 data/classics/       Anand–Carlsen 2013 G9, Kasparov–Topalov 1999 (featured replays)
 deploy/worker.ts     hosted runner: relayer in one container, /health /wake /status
-docs/                VERIFY.md (Gno v1.8 idioms, onyx facts, Lichess API), DEMO.md, SUBMISSION.md
+docs/                VERIFY.md (Gno v1.8 idioms, onyx facts, Lichess API), DEMO.md (video), SUBMISSION.md
 ```
 
 ## Roadmap
