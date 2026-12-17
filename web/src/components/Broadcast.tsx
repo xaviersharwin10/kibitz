@@ -9,7 +9,6 @@ import type { Call } from "@/lib/calls";
 import { displayName, eventInfo, figurine, plyMove, surname } from "@/lib/moves";
 import type { ShowcaseGame } from "@/lib/showcase";
 import { BOARD_THEMES, type BoardTheme } from "@/lib/prefs";
-import { OUTCOME_COLORS } from "./Board";
 
 /** Event header, like the top of a tournament crosstable. */
 export function EventCard({ game }: { game: Game }) {
@@ -185,26 +184,6 @@ function MoveCell({ cell, calls }: { cell?: Cell; calls: Record<number, Call> })
       {m?.status === "voided" && <span className="text-[10px] text-white/35">void</span>}
       {settled && fav >= 0 && <span className={`h-1.5 w-1.5 rounded-full ${crowdHit ? "bg-emerald-400" : "bg-white/15"}`} />}
     </span>
-  );
-}
-
-/**
- * An eval bar for the crowd: the pool split between the candidate moves,
- * stacked in their arrow colours beside the board.
- */
-export function CrowdBar({ market }: { market: Market | null }) {
-  const live = market && market.total > 0 && (market.status === "open" || market.status === "reported" || market.status === "resolved");
-  const parts = live ? market.outcomes.map((o, i) => ({ i, share: o.shareBps / 100, san: o.san })) : [];
-  const top = parts.reduce<(typeof parts)[number] | null>((b, p) => (!b || p.share > b.share ? p : b), null);
-  return (
-    <div className="flex w-5 shrink-0 flex-col items-center gap-1.5 sm:w-6" aria-label="Crowd bar: share of the pool per move">
-      <div className="relative flex w-full flex-1 flex-col overflow-hidden rounded-md bg-white/[0.06] ring-1 ring-white/10">
-        {parts.map((p) => (
-          <div key={p.i} className="transition-all duration-700 ease-out" style={{ height: `${p.share}%`, background: OUTCOME_COLORS[p.i] }} title={`${p.san}: ${Math.round(p.share)}%`} />
-        ))}
-      </div>
-      <span className="font-mono text-[10px] font-bold text-white/60">{top ? `${Math.round(top.share)}` : "–"}</span>
-    </div>
   );
 }
 

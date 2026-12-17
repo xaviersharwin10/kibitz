@@ -12,7 +12,7 @@ import { cleanLabel, material, moveNumber, plyMove, surname } from "@/lib/moves"
 import { Board } from "./Board";
 import { CallPanel } from "./CallPanel";
 import { activityOf, busiestGame, etaText, pickerGames, secondsToNext, upNext, type Activity } from "@/lib/showcase";
-import { CrowdBar, EventCard, Scoresheet, ThemePicker, UpNext } from "./Broadcast";
+import { EventCard, Scoresheet, ThemePicker, UpNext } from "./Broadcast";
 import { ScheduleBanner } from "./Schedule";
 import { Intro } from "./Intro";
 import { MyBets } from "./MyBets";
@@ -498,9 +498,8 @@ export default function KibitzApp() {
               <div className="mx-auto w-full max-w-[calc(100vh-215px)] space-y-2.5">
                 <PlayerPlate name={game.black} white={false} toMove={game.status === "live" && !whiteToMove} thinking={open || market?.status === "open"} result={bRes}
                   captured={mat.byBlack} plus={Math.max(0, -mat.diff)} />
-                <div className="flex gap-2.5">
-                  <CrowdBar market={market} />
-                  <div className="relative min-w-0 flex-1">
+                <div>
+                  <div className="relative">
                     <Board
                       fen={showFen || "start"}
                       lastUci={game.lastUci}
