@@ -413,7 +413,7 @@ export default function KibitzApp() {
       )}
       {reveal && revealVerdict === "win" && <Confetti burstKey={reveal.id} />}
 
-      <main className="mx-auto w-full max-w-[1920px] space-y-5 px-3 pb-24 pt-5 sm:px-5 lg:pb-10 2xl:px-8">
+      <main className="mx-auto w-full max-w-[1920px] space-y-4 px-3 pb-28 pt-3 sm:space-y-5 sm:px-5 sm:pt-5 lg:pb-10 2xl:px-8">
         {rpcError && (
           <div className="rounded-xl bg-rose-500/10 px-4 py-2.5 text-sm text-rose-200 ring-1 ring-rose-400/30">
             {net.real ? "Gno.land" : "The testnet"} is slow to answer right now. Retrying automatically…
@@ -444,7 +444,7 @@ export default function KibitzApp() {
 
         {introOpen && <Intro onClose={closeIntro} />}
 
-        <ScheduleBanner games={games} gameId={gameId} onPick={pickGame} />
+        <div className="hidden lg:block"><ScheduleBanner games={games} gameId={gameId} onPick={pickGame} /></div>
 
         <div className="xl:hidden"><GameTabs games={picker} gameId={gameId} onPick={pickGame} activity={activity} /></div>
 
@@ -482,9 +482,9 @@ export default function KibitzApp() {
             )}
           </div>
         ) : (
-          <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_400px] xl:grid-cols-[270px_minmax(0,1fr)_400px] 2xl:grid-cols-[320px_minmax(0,1fr)_440px]">
+          <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 sm:gap-5 lg:grid-cols-[minmax(0,1fr)_400px] xl:grid-cols-[270px_minmax(0,1fr)_400px] 2xl:grid-cols-[320px_minmax(0,1fr)_440px]">
             {/* Left: the event and the game score, like a broadcast sidebar. */}
-            <aside className="order-3 grid gap-5 sm:grid-cols-[280px_minmax(0,1fr)] lg:col-span-2 xl:sticky xl:top-[84px] xl:order-1 xl:col-span-1 xl:flex xl:h-[calc(100vh-104px)] xl:flex-col">
+            <aside className="order-3 grid gap-4 sm:gap-5 sm:grid-cols-[280px_minmax(0,1fr)] lg:col-span-2 xl:sticky xl:top-[84px] xl:order-1 xl:col-span-1 xl:flex xl:h-[calc(100vh-104px)] xl:flex-col">
               <div className="hidden xl:block"><GameTabs games={picker} gameId={gameId} onPick={pickGame} activity={activity} vertical /></div>
               <EventCard game={game} />
               {next && game.status === "live" && game.mode !== "live" && <UpNext item={next} eta={nextEta} />}
@@ -516,12 +516,12 @@ export default function KibitzApp() {
                 </div>
                 <PlayerPlate name={game.white} white toMove={game.status === "live" && whiteToMove} thinking={open || market?.status === "open"} result={wRes}
                   captured={mat.byWhite} plus={Math.max(0, mat.diff)} />
-                <div className="flex flex-wrap items-center justify-between gap-3 px-1 text-xs text-white/45">
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-1 text-xs text-white/45">
                   <span>
                     {game.mode === "replay"
-                      ? <b className="mr-1 rounded bg-sky-500/15 px-1.5 py-0.5 font-semibold text-sky-300 ring-1 ring-sky-400/30" title="Moves come from the real game's record, at their real think times, sped up">↺ Replay of a past game</b>
+                      ? <b className="mr-1 rounded bg-sky-500/15 px-1.5 py-0.5 font-semibold text-sky-300 ring-1 ring-sky-400/30" title="Moves come from the real game's record, at their real think times, sped up">↺ Replay<span className="hidden sm:inline"> of a past game</span></b>
                       : <b className="mr-1 rounded bg-rose-500/15 px-1.5 py-0.5 font-semibold text-rose-300 ring-1 ring-rose-400/30">● Live from Lichess</b>}{" "}
-                    {cleanLabel(game.label)} · move {moveNumber(game.ply)}
+                    <span className="hidden sm:inline">{cleanLabel(game.label)} · </span>move {moveNumber(game.ply)}
                     {game.lastSan && <> · last <b className="text-white/75">{game.lastSan}</b></>}
                   </span>
                   <span className="flex items-center gap-4">
@@ -587,8 +587,14 @@ export default function KibitzApp() {
                 </div>
               )}
 
-              {board && <LeaderTable lb={board} me={addr} busy={busy} onSetName={onSetName} />}
+              {board && <div className="hidden lg:block"><LeaderTable lb={board} me={addr} busy={busy} onSetName={onSetName} /></div>}
             </aside>
+
+            {/* Phones: who's winning, and what else is on, come after the game. */}
+            <div className="order-4 min-w-0 space-y-4 lg:hidden">
+              {board && <LeaderTable lb={board} me={addr} busy={busy} onSetName={onSetName} />}
+              <ScheduleBanner games={games} gameId={gameId} onPick={pickGame} />
+            </div>
           </div>
         )}
 
@@ -609,17 +615,31 @@ export default function KibitzApp() {
       </main>
 
       {/* Phones: the board fills the screen, so keep the clock and the call one tap away. */}
-      {market && open && (
-        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-ink-950/90 px-4 py-3 backdrop-blur-xl lg:hidden">
-          <div className="flex items-center gap-3">
-            <span className={`font-mono text-2xl font-bold tabular-nums ${secsLeft <= 10 ? "text-[#ff4d4d]" : "text-gold"}`}>{secsLeft}s</span>
-            <span className="min-w-0 flex-1 truncate text-sm text-white/75">
-              {calls[market.id] ? <>Your call: <b className="text-white">{calls[market.id].san}</b></> : pick != null ? <>Picked <b className="text-white">{outcomeSan(market, pick)}</b></> : <>What does {mover} play?</>}
-            </span>
-            <a href="#call-panel" className="shrink-0 rounded-full bg-gold px-4 py-2 text-sm font-black text-black">
-              {calls[market.id] ? "View" : "Call it"}
-            </a>
-          </div>
+      {market && game?.status === "live" && (
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-ink-950/90 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur-xl lg:hidden">
+          {open ? (
+            <div className="flex items-center gap-3">
+              <span className={`w-12 font-mono text-2xl font-bold tabular-nums ${secsLeft <= 10 ? "text-[#ff4d4d]" : "text-gold"}`}>{secsLeft}s</span>
+              <span className="min-w-0 flex-1 truncate text-sm text-white/75">
+                {calls[market.id] ? <>Your call: <b className="text-white">{calls[market.id].san}</b></> : pick != null ? <>Picked <b className="text-white">{outcomeSan(market, pick)}</b></> : <>What does {mover} play?</>}
+              </span>
+              <a href="#call-panel" className="shrink-0 rounded-full bg-gold px-4 py-2 text-sm font-black text-black">
+                {calls[market.id] ? "View" : "Call it"}
+              </a>
+            </div>
+          ) : (
+            <div className="flex items-center gap-3">
+              <span className="text-lg">{market.status === "open" ? "⏳" : market.status === "voided" ? "↩️" : "♟️"}</span>
+              <span className="min-w-0 flex-1 truncate text-sm text-white/70">
+                {market.status === "open"
+                  ? <><b className="text-white">{mover}</b> is thinking…</>
+                  : market.status === "voided"
+                    ? <>Market voided · stakes refunded</>
+                    : <>{mover} played <b className="text-gold-soft">{market.reportedSan}</b>{calls[market.id] && <> · {market.winner === calls[market.id].pick ? "you called it 🎯" : "not your call"}</>}</>}
+              </span>
+              <a href="#call-panel" className="shrink-0 rounded-full bg-white/10 px-4 py-2 text-sm font-bold text-white ring-1 ring-white/15">Market</a>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -645,10 +665,10 @@ function Header({ addr, balance, walletFound, onConnect, onDisconnect, onMyBets,
 }) {
   return (
     <header className="sticky top-0 z-40 border-b border-white/5 bg-ink-950/75 backdrop-blur-xl">
-      <div className="mx-auto flex max-w-[1920px] items-center gap-3 px-3 py-3 sm:px-5 2xl:px-8">
+      <div className="mx-auto flex max-w-[1920px] items-center gap-2 px-3 py-2.5 sm:gap-3 sm:py-3 sm:px-5 2xl:px-8">
         <div className="flex items-center gap-2.5">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-b from-[#ffd877] to-[#d99a1e] text-xl text-black shadow-[0_6px_20px_-6px_rgba(245,196,81,0.8)]">♞</div>
-          <div className="leading-none">
+          <div className={`leading-none ${addr ? "max-sm:hidden" : ""}`}>
             <div className="font-display text-xl font-bold tracking-tight">Kibitz</div>
             <div className="hidden text-[10px] uppercase tracking-[0.22em] text-white/40 sm:block">call the next move</div>
           </div>
@@ -662,7 +682,7 @@ function Header({ addr, balance, walletFound, onConnect, onDisconnect, onMyBets,
             <span className="live-dot h-1.5 w-1.5 rounded-full bg-rose-400" /> Live now
           </span>
         ))}
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex min-w-0 items-center gap-1.5 sm:gap-2">
           {made > 0 && (
             <span className="hidden items-center gap-2 rounded-full bg-white/5 px-3 py-1.5 text-xs font-semibold ring-1 ring-white/10 sm:flex" title="Your calls on this device">
               <span>🎯 {wins}/{made}</span>
@@ -673,8 +693,8 @@ function Header({ addr, balance, walletFound, onConnect, onDisconnect, onMyBets,
           <button onClick={onHelp} className="hidden rounded-full px-3 py-1.5 text-xs font-semibold text-white/60 hover:bg-white/5 hover:text-white sm:block">How to play</button>
           {addr ? (
             <>
-              <button onClick={onMyBets} className="relative whitespace-nowrap rounded-full bg-white/5 px-3 py-1.5 text-xs font-semibold text-white/80 ring-1 ring-white/10 transition hover:bg-white/10 hover:text-white">
-                My bets
+              <button onClick={onMyBets} aria-label="My bets" className="relative flex items-center whitespace-nowrap rounded-full bg-white/5 px-2.5 py-1.5 text-xs font-semibold text-white/80 ring-1 ring-white/10 transition hover:bg-white/10 hover:text-white sm:px-3">
+                <span className="sm:hidden">🎟️</span><span className="max-sm:hidden">My bets</span>
                 {betsPending > 0 && (
                   <span className="ml-1.5 rounded-full bg-gold px-1.5 py-px text-[10px] font-black text-black" title="Bets waiting for a result">{betsPending}</span>
                 )}
@@ -682,8 +702,8 @@ function Header({ addr, balance, walletFound, onConnect, onDisconnect, onMyBets,
               <WalletMenu addr={addr} balance={balance} onDisconnect={onDisconnect} onMyBets={onMyBets} />
             </>
           ) : (
-            <button onClick={onConnect} className="whitespace-nowrap rounded-full bg-white px-4 py-2 text-xs font-bold text-black transition hover:bg-gold">
-              {walletFound ? "Connect Adena" : "Connect wallet"}
+            <button onClick={onConnect} className="whitespace-nowrap rounded-full bg-white px-3.5 py-2 text-xs font-bold text-black transition hover:bg-gold sm:px-4">
+              <span className="sm:hidden">Connect</span><span className="max-sm:hidden">{walletFound ? "Connect Adena" : "Connect wallet"}</span>
             </button>
           )}
         </div>
@@ -715,10 +735,10 @@ function WalletMenu({ addr, balance, onDisconnect, onMyBets }: { addr: string; b
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="menu"
         aria-expanded={open}
-        className="flex items-center gap-2 rounded-full bg-white/5 py-1 pl-1 pr-3 text-xs ring-1 ring-white/10 transition hover:bg-white/10"
+        className="flex items-center gap-1.5 whitespace-nowrap rounded-full bg-white/5 py-1 pl-1 pr-2.5 text-xs ring-1 ring-white/10 transition hover:bg-white/10 sm:gap-2 sm:pr-3"
       >
-        <span className="h-6 w-6 rounded-full bg-gradient-to-br from-[#ff7a59] to-[#f5c451]" />
-        <span className="font-mono text-white/70">{shortAddr(addr)}</span>
+        <span className="h-6 w-6 shrink-0 rounded-full bg-gradient-to-br from-[#ff7a59] to-[#f5c451]" />
+        <span className="font-mono text-white/70 max-sm:hidden">{shortAddr(addr)}</span>
         <span className="font-mono font-bold text-gold-soft">{balance == null ? "…" : gnot(balance)} GNOT</span>
         <span className={`text-[9px] text-white/40 transition ${open ? "rotate-180" : ""}`}>▼</span>
       </button>
@@ -745,12 +765,12 @@ function GameTabs({ games, gameId, onPick, vertical, activity }: {
 }) {
   if (games.length <= 1) return null;
   return (
-    <div className={vertical ? "flex max-h-40 flex-col gap-1.5 overflow-y-auto [&>button]:w-full" : "flex gap-2 overflow-x-auto pb-1"}>
+    <div className={vertical ? "flex max-h-40 flex-col gap-1.5 overflow-y-auto [&>button]:w-full" : "-mx-3 flex snap-x scroll-px-3 gap-2 overflow-x-auto px-3 pb-1 [scrollbar-width:none] sm:mx-0 sm:px-0 [&::-webkit-scrollbar]:hidden [&>button]:snap-start"}>
       {games.map((g) => {
         const active = g.id === gameId;
         return (
           <button key={g.id} onClick={() => onPick(g.id)}
-            className={`shrink-0 rounded-xl px-4 py-2.5 text-left transition ${active ? "bg-white/[0.08] ring-1 ring-gold/50" : "bg-white/[0.02] ring-1 ring-white/5 hover:bg-white/[0.05]"}`}>
+            className={`shrink-0 rounded-xl px-3 py-2 text-left transition sm:px-4 sm:py-2.5 ${active ? "bg-white/[0.08] ring-1 ring-gold/50" : "bg-white/[0.02] ring-1 ring-white/5 hover:bg-white/[0.05]"}`}>
             <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.18em]">
               {g.status === "live" ? (
                 g.mode === "replay"
@@ -763,7 +783,7 @@ function GameTabs({ games, gameId, onPick, vertical, activity }: {
             <div className={`mt-0.5 text-sm font-semibold ${active ? "text-white" : "text-white/70"}`}>
               {surname(g.white)} <span className="text-white/35">vs</span> {surname(g.black)}
             </div>
-            <div className="max-w-[220px] truncate text-[11px] text-white/40">
+            <div className="max-w-[180px] truncate text-[11px] text-white/40 sm:max-w-[220px]">
               {g.status === "live" && activity[g.id]?.players
                 ? <><b className="text-white/70">{activity[g.id].players} {activity[g.id].players === 1 ? "player" : "players"}</b> · {gnot(activity[g.id].total, 1)} GNOT in play</>
                 : <>{eventName(g)} · move {moveNumber(g.ply)}</>}

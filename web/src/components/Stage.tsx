@@ -21,12 +21,12 @@ export function PlayerPlate({ name, white, toMove, thinking, result, captured = 
           {plus > 0 && <span className="font-mono text-xs font-bold tracking-normal text-white/60">+{plus}</span>}
         </div>
       </div>
-      <div className="ml-auto text-right">
+      <div className="ml-auto shrink-0 text-right">
         {result ? (
           <span className="font-mono text-lg font-bold text-gold">{result}</span>
         ) : toMove ? (
           thinking ? (
-            <span className="thinking text-sm font-semibold text-gold">thinking<span>.</span><span>.</span><span>.</span></span>
+            <span className="thinking whitespace-nowrap text-sm font-semibold text-gold">thinking<span>.</span><span>.</span><span>.</span></span>
           ) : (
             <span className="text-xs font-semibold uppercase tracking-wider text-gold/80">to move</span>
           )

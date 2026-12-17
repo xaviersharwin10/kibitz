@@ -21,7 +21,7 @@ export default function NetworkSwitch() {
             aria-checked={on}
             title={o.hint}
             onClick={() => switchNetwork(o.id)}
-            className={`rounded-full px-2.5 py-1 transition ${
+            className={`rounded-full px-2 py-1 transition sm:px-2.5 ${
               on
                 ? o.id === "mainnet"
                   ? "bg-gold text-black"
@@ -29,7 +29,7 @@ export default function NetworkSwitch() {
                 : "text-white/45 hover:text-white/80"
             }`}
           >
-            {o.label}
+            <span className="sm:hidden">{o.id === "testnet" ? "Test" : "Main"}</span><span className="max-sm:hidden">{o.label}</span>
           </button>
         );
       })}

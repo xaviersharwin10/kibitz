@@ -15,8 +15,8 @@ export function CountdownRing({ secsLeft, windowSec, open, size = 88 }: { secsLe
   const hot = open && secsLeft <= 10;
   const color = hot ? "#ff4d4d" : "#f5c451";
   return (
-    <div className={`relative shrink-0 ${open && secsLeft <= 5 ? "urgent" : ""}`} style={{ width: size, height: size }}>
-      <svg width={size} height={size} className="-rotate-90">
+    <div className={`relative h-16 w-16 shrink-0 sm:h-[var(--ring)] sm:w-[var(--ring)] ${open && secsLeft <= 5 ? "urgent" : ""}`} style={{ "--ring": `${size}px` } as React.CSSProperties}>
+      <svg viewBox={`0 0 ${size} ${size}`} className="h-full w-full -rotate-90">
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth={6} />
         <circle
           cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={6} strokeLinecap="round"
@@ -27,11 +27,11 @@ export function CountdownRing({ secsLeft, windowSec, open, size = 88 }: { secsLe
       <div className="absolute inset-0 flex flex-col items-center justify-center leading-none">
         {open ? (
           <>
-            <span className={`font-mono text-3xl font-bold tabular-nums ${hot ? "text-[#ff4d4d]" : "text-white"}`}>{secsLeft}</span>
-            <span className="mt-1 text-[10px] uppercase tracking-[0.2em] text-white/50">sec</span>
+            <span className={`font-mono text-2xl font-bold tabular-nums sm:text-3xl ${hot ? "text-[#ff4d4d]" : "text-white"}`}>{secsLeft}</span>
+            <span className="mt-0.5 text-[9px] uppercase tracking-[0.2em] text-white/50 sm:mt-1 sm:text-[10px]">sec</span>
           </>
         ) : (
-          <span className="text-2xl">⏳</span>
+          <span className="text-xl sm:text-2xl">⏳</span>
         )}
       </div>
     </div>
@@ -73,17 +73,17 @@ export function CallPanel(p: Props) {
   if (p.myCall) myOutcomes.add(p.myCall.pick);
 
   return (
-    <div className="glass relative overflow-hidden rounded-2xl p-5">
+    <div className="glass relative overflow-hidden rounded-2xl p-4 sm:p-5">
       {p.open && <div className="pointer-events-none absolute inset-x-0 top-0 h-px shimmer" />}
 
       {/* Headline */}
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-3 sm:gap-4">
         <CountdownRing secsLeft={p.secsLeft} windowSec={p.windowSec} open={p.open} />
         <div className="min-w-0">
           <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/50">
             <span className="font-mono text-gold/90">{plyMove(m.ply)}{m.whiteToMove ? "." : "…"}</span> {m.whiteToMove ? "White" : "Black"} to play
           </div>
-          <h2 className="font-display text-[28px] leading-tight italic text-white">
+          <h2 className="font-display text-[22px] leading-tight italic text-white sm:text-[28px]">
             {settled ? (
               <>{p.mover} played <span className="not-italic text-gold-gradient font-bold">{m.reportedSan}</span></>
             ) : m.status === "voided" ? (
@@ -92,23 +92,23 @@ export function CallPanel(p: Props) {
               <>What does {p.mover} play?</>
             )}
           </h2>
-          <div className="mt-0.5 text-sm text-white/55">
+          <div className="mt-0.5 text-[13px] text-white/55 sm:text-sm">
             <StatusLine {...p} />
           </div>
         </div>
       </div>
 
       {/* Pool */}
-      <div className="mt-4 flex items-center justify-between rounded-xl bg-black/30 px-4 py-2.5 ring-1 ring-white/5">
+      <div className="mt-3 flex items-center justify-between gap-2 rounded-xl bg-black/30 px-3 py-2 ring-1 ring-white/5 sm:mt-4 sm:px-4 sm:py-2.5">
         <span className="text-xs uppercase tracking-[0.18em] text-white/45">Prize pool</span>
-        <span className="font-mono text-lg font-bold text-gold-soft">
+        <span className="text-right font-mono text-base font-bold text-gold-soft sm:text-lg">
           {gnot(m.total)} <span className="text-xs font-semibold text-white/50">GNOT</span>
           <span className="ml-2 text-xs font-normal text-white/40">· {callers === 0 ? "no one in yet" : `${callers} ${callers === 1 ? "player" : "players"} in`}</span>
         </span>
       </div>
 
       {/* Move cards */}
-      <div className="mt-4 grid grid-cols-2 gap-3">
+      <div className="mt-3 grid grid-cols-2 gap-2 sm:mt-4 sm:gap-3">
         {m.outcomes.map((o, i) => {
           const isOther = i === m.outcomes.length - 1;
           const won = settled && m.winner === i;
@@ -124,7 +124,7 @@ export function CallPanel(p: Props) {
               onClick={() => p.setPick(selected ? null : i)}
               onMouseEnter={() => p.setHovered(i)}
               onMouseLeave={() => p.setHovered(null)}
-              className={`group relative overflow-hidden rounded-xl p-3.5 text-left transition-all duration-200
+              className={`group relative overflow-hidden rounded-xl p-3 text-left sm:p-3.5 transition-all duration-200
                 ${selected ? "bg-white/[0.09] ring-2 glow-pulse" : "bg-white/[0.03] ring-1 ring-white/8"}
                 ${p.open ? "hover:-translate-y-0.5 hover:bg-white/[0.07] cursor-pointer" : "cursor-default"}
                 ${lost ? "opacity-40 saturate-50" : ""} ${won ? "ring-2 glow-pulse" : ""}`}
@@ -140,11 +140,11 @@ export function CallPanel(p: Props) {
                     {i === crowdTop && <Tag color="#ff7a59">Crowd</Tag>}
                   </div>
                 </div>
-                <div className={`mt-1.5 font-display font-bold leading-none ${isOther ? "text-2xl italic text-white/80" : "text-[34px] text-white"}`}>
+                <div className={`mt-1.5 font-display font-bold leading-none ${isOther ? "text-xl italic text-white/80 sm:text-2xl" : "text-[28px] text-white sm:text-[34px]"}`}>
                   {isOther ? "Something else" : o.san}
                 </div>
                 <div className="mt-1 h-4 truncate text-xs text-white/50">{describeMove(o.san)}</div>
-                <div className="mt-3 flex items-end justify-between">
+                <div className="mt-2 flex items-end justify-between sm:mt-3">
                   <div className="text-xs text-white/55">
                     <span className="font-mono font-semibold text-white/85">{share.toFixed(0)}%</span> of pool
                   </div>
@@ -187,7 +187,7 @@ function BetSlip(p: Props) {
   const canBet = !!p.addr && !p.watchOnly;
   const win = p.pick != null ? p.amount * p.multiplier(p.pick) : 0;
   return (
-    <div className="mt-5 space-y-3 border-t border-white/8 pt-4">
+    <div className="mt-4 space-y-3 border-t border-white/8 pt-4 sm:mt-5">
       {p.pick == null ? (
         <div className="rounded-xl border border-dashed border-white/15 px-4 py-4 text-center text-sm text-white/55">
           Tap a move above, or <b className="text-white/80">drag a piece on the board</b> to make your call.
