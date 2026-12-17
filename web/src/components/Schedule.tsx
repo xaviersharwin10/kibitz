@@ -5,7 +5,7 @@
 // reads the same schedule and goes live on each game when it starts; until
 // then the board plays famous replays.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { Game } from "@/lib/chain";
 import { fetchSchedule, lastName, sameLabel, type Match } from "@/lib/schedule";
 
@@ -65,91 +65,102 @@ function calendarUrl(m: Match): string {
   return `https://calendar.google.com/calendar/render?${q}`;
 }
 
-/** Order in the strip: on chain now, then about to get markets, then
- *  featured, then the rest by start time. */
-function rank(m: Match, now: number, onChain: boolean): number {
-  if (onChain) return 0;
-  if (m.markets && m.startsAt <= now) return 1;
-  if (m.featured) return 2;
-  return 3;
-}
-
-/** "Live & upcoming" as one compact, sideways-scrolling strip, so the
- *  board stays fully on screen when someone lands. */
-export function ScheduleBanner({ games, gameId, onPick }: { games: Game[]; gameId: number | null; onPick: (id: number) => void }) {
+/**
+ * The games panel: what you can bet on now (the games on chain, passed in as
+ * betNow), the real games Kibitz goes live on next, with a countdown, and
+ * everything else on Lichess folded into one line. Replaces a full-width
+ * strip of chips, most of which could not be bet on.
+ */
+export function GamesPanel({ games, betNow, className = "" }: { games: Game[]; betNow?: ReactNode; className?: string }) {
   const list = useSchedule();
   const now = useNow();
-  const strip = useRef<HTMLDivElement>(null);
-  if (!list?.length) return null;
-  const chainGame = (m: Match) => (m.label ? games.find((g) => g.mode === "live" && g.status === "live" && sameLabel(g.label, m.label!)) : undefined);
-  const items = list
-    .map((m) => ({ m, game: chainGame(m) }))
-    .sort((a, b) => rank(a.m, now, !!a.game) - rank(b.m, now, !!b.game) || a.m.startsAt - b.m.startsAt);
-  const scroll = (dir: number) => strip.current?.scrollBy({ left: dir * strip.current.clientWidth * 0.8, behavior: "smooth" });
+  const onChain = (m: Match) => !!m.label && games.some((g) => g.mode === "live" && g.status === "live" && sameLabel(g.label, m.label!));
+  const rest = (list ?? []).filter((m) => !onChain(m));
+  // Kibitz opens markets on these (featured, or the strongest game of a slot).
+  const soon = rest.filter((m) => m.markets).sort((a, b) => a.startsAt - b.startsAt).slice(0, 4);
+  const others = rest.filter((m) => !soon.includes(m)).sort((a, b) => Number(b.live) - Number(a.live) || a.startsAt - b.startsAt);
+  if (!betNow && !soon.length && !others.length) return null;
   return (
-    <section className="glass relative flex items-stretch gap-2 rounded-2xl p-1.5">
-      <div className="hidden shrink-0 flex-col justify-center px-2.5 sm:flex"
-        title="Board 1 of top classical events, from Lichess. ★ marks the big ones. Kibitz opens markets on featured games and one other at a time; famous replays fill the gaps.">
-        <span className="text-[10px] font-bold uppercase leading-tight tracking-[0.2em] text-white/55">Real<br />games</span>
-        <span className="mt-0.5 text-[10px] text-white/30">ⓘ</span>
+    <section className={`glass flex min-h-0 flex-col rounded-2xl ${className}`}>
+      <div className="min-h-0 space-y-4 overflow-y-auto p-3 [scrollbar-width:thin]">
+        {betNow && (
+          <div>
+            <Heading>Bet now</Heading>
+            {betNow}
+          </div>
+        )}
+        {soon.length > 0 && (
+          <div>
+            <Heading hint="Real games from the Lichess broadcasts. Kibitz goes live on each one when it starts.">Starting soon</Heading>
+            <ul className="space-y-1.5">
+              {soon.map((m) => <SoonRow key={m.roundId} m={m} now={now} />)}
+            </ul>
+          </div>
+        )}
+        {others.length > 0 && (
+          <details className="group">
+            <summary className="flex cursor-pointer list-none items-center justify-between rounded-lg px-2 py-1.5 text-xs text-white/50 hover:bg-white/5 hover:text-white/80">
+              <span>+{others.length} more {others.length === 1 ? "game" : "games"} on Lichess <span className="text-white/30">(watch only)</span></span>
+              <span className="text-[10px] transition group-open:rotate-180">▼</span>
+            </summary>
+            <ul className="mt-1 space-y-0.5">
+              {others.map((m) => (
+                <li key={m.roundId}>
+                  <a href={m.url} target="_blank" rel="noreferrer" title={`${m.event} · ${m.round} · ${when(m.startsAt)}`}
+                    className="flex items-center justify-between gap-2 rounded-lg px-2 py-1 text-xs hover:bg-white/5">
+                    <span className="min-w-0 truncate text-white/65">{matchTitle(m)}</span>
+                    <span className="shrink-0 text-[10px] text-white/35">{m.live || m.startsAt <= now ? "playing ↗" : startsIn(m.startsAt - now)}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
       </div>
-      <button onClick={() => scroll(-1)} aria-label="Scroll left" className="hidden shrink-0 rounded-lg px-1.5 text-white/40 hover:bg-white/5 hover:text-white lg:block">‹</button>
-      <div ref={strip} className="flex min-w-0 flex-1 snap-x gap-1.5 overflow-x-auto [mask-image:linear-gradient(to_right,transparent,black_12px,black_calc(100%-24px),transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {items.map(({ m, game }) => (
-          <MatchChip key={m.roundId} m={m} now={now} game={game} gameId={gameId} onPick={onPick} />
-        ))}
-      </div>
-      <button onClick={() => scroll(1)} aria-label="Scroll right" className="hidden shrink-0 rounded-lg px-1.5 text-white/40 hover:bg-white/5 hover:text-white lg:block">›</button>
     </section>
   );
 }
 
-function MatchChip({ m, now, game, gameId, onPick }: {
-  m: Match; now: number; game?: Game; gameId: number | null; onPick: (id: number) => void;
-}) {
-  const onChain = !!game;
-  const watching = game && game.id === gameId;
-  const started = m.live || m.startsAt <= now;
-  const players = m.white && m.black ? (
-    <>
-      {lastName(m.white)}{m.whiteElo ? <span className="ml-0.5 font-mono text-[9px] text-white/35">{m.whiteElo}</span> : null}
-      <span className="mx-1 font-normal text-white/35">vs</span>
-      {lastName(m.black)}{m.blackElo ? <span className="ml-0.5 font-mono text-[9px] text-white/35">{m.blackElo}</span> : null}
-    </>
-  ) : <span className="text-white/55">Pairings soon</span>;
-  const status = onChain ? (
-    <span className="flex items-center gap-1 text-rose-300"><span className="live-dot h-1.5 w-1.5 rounded-full bg-rose-400" />Live</span>
-  ) : started ? (
-    <span className={m.markets ? "flex items-center gap-1 text-gold/90" : "text-white/40"}>
-      {m.markets && <span className="live-dot h-1.5 w-1.5 rounded-full bg-gold" />}{m.markets ? "Starting" : "Playing"}
-    </span>
-  ) : (
-    <span className="text-white/45" title={when(m.startsAt)}>{startsIn(m.startsAt - now)}</span>
-  );
-  const action = onChain ? (
-    watching ? <span className="text-[10px] font-semibold text-rose-200/80">on your board</span>
-      : <button onClick={() => onPick(game.id)} className="rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-black text-white hover:brightness-110">Bet →</button>
-  ) : m.featured && !started ? (
-    <a href={calendarUrl(m)} target="_blank" rel="noreferrer" className="rounded-full bg-gold px-2 py-0.5 text-[10px] font-black text-black hover:brightness-110" title="Add to Google Calendar">+ Calendar</a>
-  ) : (
-    <a href={m.url} target="_blank" rel="noreferrer" className="text-[10px] text-white/35 hover:text-white/75" title={m.markets ? "On Lichess" : "Watch on Lichess (no markets on Kibitz)"}>
-      {m.markets ? "Lichess ↗" : "watch ↗"}
-    </a>
-  );
+function Heading({ children, hint }: { children: ReactNode; hint?: string }) {
   return (
-    <div title={`${m.event} · ${m.round}${m.players && !m.white ? ` · with ${m.players}` : ""} · ${when(m.startsAt)}${m.markets ? "" : " · watch only, no markets"}`}
-      className={`flex w-[214px] shrink-0 snap-start flex-col justify-center rounded-xl px-2.5 py-1.5 ring-1
-      ${onChain ? "bg-rose-500/10 ring-rose-400/40" : m.featured ? "bg-gradient-to-b from-gold/15 to-gold/[0.03] ring-gold/50" : "bg-white/[0.03] ring-white/10"}
-      ${!m.markets && !onChain ? "opacity-60" : ""}`}>
-      <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-[0.14em]">
-        <span className="flex min-w-0 items-center gap-1.5">
-          {status}
-          {m.featured && <span className="truncate text-gold">★ {m.featured}</span>}
-        </span>
-        {action}
-      </div>
-      <div className="mt-0.5 truncate text-[13px] font-semibold text-white/90">{players}</div>
-      <div className="truncate text-[10px] text-white/40">{m.event}</div>
+    <div className="mb-1.5 px-1 text-[10px] font-bold uppercase tracking-[0.2em] text-white/40" title={hint}>
+      {children}{hint && <span className="ml-1 text-white/25">ⓘ</span>}
     </div>
+  );
+}
+
+/** Players once pairings are out; until then the event's headline names, or just the event. */
+function matchTitle(m: Match): ReactNode {
+  if (m.white && m.black) return <>{lastName(m.white)} <span className="text-white/35">vs</span> {lastName(m.black)}</>;
+  return m.event;
+}
+
+function SoonRow({ m, now }: { m: Match; now: number }) {
+  const started = m.live || m.startsAt <= now;
+  const paired = !!(m.white && m.black);
+  return (
+    <li className={`rounded-xl px-3 py-2 ring-1 ${m.featured ? "bg-gradient-to-b from-gold/[0.12] to-gold/[0.02] ring-gold/35" : "bg-white/[0.03] ring-white/8"}`}
+      title={`${m.event} · ${m.round} · ${when(m.startsAt)}`}>
+      <div className="flex items-center justify-between gap-2">
+        <span className={`flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] ${started ? "text-gold" : "text-white/55"}`}>
+          {started && <span className="live-dot h-1.5 w-1.5 rounded-full bg-gold" />}
+          {started ? "Going live" : startsIn(m.startsAt - now)}
+          {m.featured && <span className="truncate font-black normal-case tracking-normal text-gold">★ {m.featured}</span>}
+        </span>
+        {!started ? (
+          <a href={calendarUrl(m)} target="_blank" rel="noreferrer" title="Add to Google Calendar"
+            className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold text-white/80 hover:bg-gold hover:text-black">+ Calendar</a>
+        ) : (
+          <a href={m.url} target="_blank" rel="noreferrer" className="shrink-0 text-[10px] text-white/40 hover:text-white/80">Lichess ↗</a>
+        )}
+      </div>
+      <div className="mt-0.5 truncate text-sm font-semibold text-white/90">
+        {matchTitle(m)}
+        {paired && (m.whiteElo || m.blackElo) ? <span className="ml-1.5 font-mono text-[10px] font-normal text-white/35">{m.whiteElo ?? "?"}–{m.blackElo ?? "?"}</span> : null}
+      </div>
+      <div className="truncate text-[11px] text-white/40">
+        {paired ? m.event : m.players ? `with ${m.players}` : m.round} · {when(m.startsAt)}
+      </div>
+    </li>
   );
 }

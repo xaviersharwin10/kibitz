@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, Fragment } from "react";
 import { api, gnot, shortAddr, type Claimable, type Game, type Leaderboard, type Market, type Params } from "@/lib/chain";
 import { callRealm, connect, disconnect, existing, hasAdena } from "@/lib/adena";
 import { callStats, useCalls } from "@/lib/calls";
@@ -13,7 +13,7 @@ import { Board } from "./Board";
 import { CallPanel } from "./CallPanel";
 import { activityOf, busiestGame, etaText, pickerGames, secondsToNext, upNext, type Activity } from "@/lib/showcase";
 import { EventCard, Scoresheet, ThemePicker, UpNext } from "./Broadcast";
-import { ScheduleBanner } from "./Schedule";
+import { GamesPanel } from "./Schedule";
 import { Intro } from "./Intro";
 import { MyBets } from "./MyBets";
 import { useMyBets, type MyBet } from "@/lib/mybets";
@@ -458,8 +458,6 @@ export default function KibitzApp() {
 
         {introOpen && <Intro onClose={closeIntro} />}
 
-        <div className="hidden lg:block"><ScheduleBanner games={games} gameId={gameId} onPick={pickGame} /></div>
-
         <div className="xl:hidden"><GameTabs games={picker} gameId={gameId} onPick={pickGame} activity={activity} /></div>
 
         {liveElsewhere && liveElsewhere.status === "live" && liveElsewhere.id !== game?.id && (
@@ -499,7 +497,8 @@ export default function KibitzApp() {
           <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 sm:gap-5 lg:grid-cols-[minmax(0,1fr)_400px] xl:grid-cols-[270px_minmax(0,1fr)_400px] 2xl:grid-cols-[320px_minmax(0,1fr)_440px]">
             {/* Left: the event and the game score, like a broadcast sidebar. */}
             <aside className="order-3 grid gap-4 sm:gap-5 sm:grid-cols-[280px_minmax(0,1fr)] lg:col-span-2 xl:sticky xl:top-[84px] xl:order-1 xl:col-span-1 xl:flex xl:h-[calc(100vh-104px)] xl:flex-col">
-              <div className="hidden xl:block"><GameTabs games={picker} gameId={gameId} onPick={pickGame} activity={activity} vertical /></div>
+              <GamesPanel games={games} className="hidden xl:flex xl:max-h-[46vh] xl:shrink-0"
+                betNow={picker.length ? <GameTabs games={picker} gameId={gameId} onPick={pickGame} activity={activity} vertical /> : undefined} />
               <EventCard game={game} />
               {next && game.status === "live" && game.mode !== "live" && <UpNext item={next} eta={nextEta} />}
               <div className="flex max-h-80 min-h-0 xl:max-h-none xl:flex-1 [&>*]:flex-1">
@@ -604,9 +603,9 @@ export default function KibitzApp() {
             </aside>
 
             {/* Phones: who's winning, and what else is on, come after the game. */}
-            <div className="order-4 min-w-0 space-y-4 lg:hidden">
-              {board && <LeaderTable lb={board} me={addr} busy={busy} onSetName={onSetName} />}
-              <ScheduleBanner games={games} gameId={gameId} onPick={pickGame} />
+            <div className="order-4 min-w-0 space-y-4 lg:col-span-2 xl:hidden">
+              {board && <div className="lg:hidden"><LeaderTable lb={board} me={addr} busy={busy} onSetName={onSetName} /></div>}
+              <GamesPanel games={games} />
             </div>
           </div>
         )}
@@ -776,11 +775,26 @@ function WalletMenu({ addr, balance, onDisconnect, onMyBets }: { addr: string; b
 function GameTabs({ games, gameId, onPick, vertical, activity }: {
   games: Game[]; gameId: number | null; onPick: (id: number) => void; vertical?: boolean; activity: Record<number, Activity>;
 }) {
-  if (games.length <= 1) return null;
+  if (games.length <= 1 && !vertical) return null;
   return (
-    <div className={vertical ? "flex max-h-40 flex-col gap-1.5 overflow-y-auto [&>button]:w-full" : "-mx-3 flex snap-x scroll-px-3 gap-2 overflow-x-auto px-3 pb-1 [scrollbar-width:none] sm:mx-0 sm:px-0 [&::-webkit-scrollbar]:hidden [&>button]:snap-start"}>
-      {games.map((g) => {
+    <div className={vertical ? "flex flex-col gap-1.5 [&>button]:w-full" : "-mx-3 flex snap-x scroll-px-3 gap-2 overflow-x-auto px-3 pb-1 [scrollbar-width:none] sm:mx-0 sm:px-0 [&::-webkit-scrollbar]:hidden [&>button]:snap-start"}>
+      {games.map((g, idx) => {
         const active = g.id === gameId;
+        // In the side panel, finished games are one-liners under their own heading.
+        if (vertical && g.status !== "live") {
+          return (
+            <Fragment key={g.id}>
+              {(idx === 0 || games[idx - 1].status === "live") && (
+                <div className="px-1 pt-2 text-[10px] font-bold uppercase tracking-[0.2em] text-white/30">Finished</div>
+              )}
+              <button onClick={() => onPick(g.id)}
+                className={`flex items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-left text-xs transition ${active ? "bg-white/[0.08] ring-1 ring-gold/50" : "hover:bg-white/[0.05]"}`}>
+                <span className={`min-w-0 truncate ${active ? "text-white" : "text-white/65"}`}>{surname(g.white)} <span className="text-white/35">vs</span> {surname(g.black)}</span>
+                <span className="shrink-0 font-mono text-[10px] text-white/40">{g.result || "ended"}</span>
+              </button>
+            </Fragment>
+          );
+        }
         return (
           <button key={g.id} onClick={() => onPick(g.id)}
             className={`shrink-0 rounded-xl px-3 py-2 text-left transition sm:px-4 sm:py-2.5 ${active ? "bg-white/[0.08] ring-1 ring-gold/50" : "bg-white/[0.02] ring-1 ring-white/5 hover:bg-white/[0.05]"}`}>
@@ -796,7 +810,7 @@ function GameTabs({ games, gameId, onPick, vertical, activity }: {
             <div className={`mt-0.5 text-sm font-semibold ${active ? "text-white" : "text-white/70"}`}>
               {surname(g.white)} <span className="text-white/35">vs</span> {surname(g.black)}
             </div>
-            <div className="max-w-[180px] truncate text-[11px] text-white/40 sm:max-w-[220px]">
+            <div className={`truncate text-[11px] text-white/40 ${vertical ? "" : "max-w-[180px] sm:max-w-[220px]"}`}>
               {g.status === "live" && activity[g.id]?.players
                 ? <><b className="text-white/70">{activity[g.id].players} {activity[g.id].players === 1 ? "player" : "players"}</b> · {gnot(activity[g.id].total, 1)} GNOT in play</>
                 : <>{eventName(g)} · move {moveNumber(g.ply)}</>}
