@@ -42,37 +42,54 @@ export type MyBet = {
 type BetEvent = { market: number; outcome: number; amount: number; height: number; hash: string };
 
 // Both BetPlaced and Claimed (a payout) carry the bettor's address.
-const QUERY = `query($realm: String!, $addr: String!, $type: String!) {
+// One query for both event types (bets and payouts carry the bettor), from a
+// block before the realm's first bet: the mainnet indexer rate-limits by
+// server time per client, and an unbounded scan costs ~8 s.
+const QUERY = `query($realm: String!, $addr: String!, $from: Int!) {
   getTransactions(
-    where: { success: { eq: true }, response: { events: { GnoEvent: {
-      type: { eq: $type }, pkg_path: { eq: $realm },
+    where: { success: { eq: true }, block_height: { gt: $from }, response: { events: { GnoEvent: {
+      pkg_path: { eq: $realm },
       attrs: { key: { eq: "bettor" }, value: { eq: $addr } } } } } }
     order: { heightAndIndex: DESC }, limit: 200
   ) { hash block_height response { events { ... on GnoEvent { type pkg_path attrs { key value } } } } }
 }`;
 
-async function betEvents(addr: string, type: "BetPlaced" | "Claimed" = "BetPlaced"): Promise<BetEvent[]> {
-  const res = await fetch(config.indexer, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ query: QUERY, variables: { realm: config.realm, addr, type } }),
-    signal: AbortSignal.timeout(25_000), // the mainnet indexer often takes ~7 s
-  });
-  if (!res.ok) throw new Error(`indexer HTTP ${res.status}`);
-  const body = await res.json();
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** This wallet's BetPlaced and Claimed events in the realm. */
+async function walletEvents(addr: string): Promise<{ bets: BetEvent[]; paid: BetEvent[] }> {
+  let body: { data?: { getTransactions?: unknown[] }; errors?: { message?: string; extensions?: { retryAfterSeconds?: number } }[] } = {};
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const res = await fetch(config.indexer, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ query: QUERY, variables: { realm: config.realm, addr, from: config.indexerFrom } }),
+      signal: AbortSignal.timeout(25_000),
+    });
+    body = await res.json().catch(() => ({}));
+    const wait = body.errors?.[0]?.extensions?.retryAfterSeconds;
+    if (res.status === 429 && attempt === 0 && wait != null && wait <= 15) {
+      await sleep(wait * 1000 + 250); // the indexer says when to come back
+      continue;
+    }
+    if (!res.ok) throw new Error(`indexer HTTP ${res.status}`);
+    break;
+  }
   if (body.errors) throw new Error(body.errors[0]?.message ?? "indexer error");
-  const out: BetEvent[] = [];
+  const bets: BetEvent[] = [];
+  const paid: BetEvent[] = [];
   type Ev = { type?: string; pkg_path?: string; attrs?: { key: string; value: string }[] };
-  for (const tx of body.data?.getTransactions ?? []) {
-    for (const e of (tx.response?.events ?? []) as Ev[]) {
-      if (e.type !== type || e.pkg_path !== config.realm) continue;
+  type Tx = { hash: string; block_height: number; response?: { events?: Ev[] } };
+  for (const tx of (body.data?.getTransactions ?? []) as Tx[]) {
+    for (const e of tx.response?.events ?? []) {
+      if (e.pkg_path !== config.realm || (e.type !== "BetPlaced" && e.type !== "Claimed")) continue;
       const a = Object.fromEntries((e.attrs ?? []).map((x) => [x.key, x.value]));
       // The filter matches the transaction; check the event is this wallet's.
       if (a.bettor !== addr) continue;
-      out.push({ market: Number(a.market), outcome: Number(a.outcome ?? -1), amount: Number(a.amount), height: tx.block_height, hash: tx.hash });
+      (e.type === "BetPlaced" ? bets : paid).push({ market: Number(a.market), outcome: Number(a.outcome ?? -1), amount: Number(a.amount), height: tx.block_height, hash: tx.hash });
     }
   }
-  return out;
+  return { bets, paid };
 }
 
 /** The same rule as p/kibitz/pool: stake * (total - fee) / winning stake, rounded down. */
@@ -120,8 +137,7 @@ export function useMyBets(addr: string | null, games: Game[], onSettled?: (b: My
   const payTxs = useRef(new Map<number, string>());
 
   const load = useCallback(async (a: string) => {
-    // Payout links are a nice-to-have: an indexer hiccup there must not hide the bets.
-    const [evs, paid] = await Promise.all([betEvents(a), betEvents(a, "Claimed").catch(() => null)]);
+    const { bets: evs, paid } = await walletEvents(a);
     if (feeBps.current == null) feeBps.current = (await api.params()).feeBps;
     const byMarket = new Map<number, { amounts: number[]; height: number; txs: string[] }>();
     for (const e of evs) {
@@ -132,7 +148,7 @@ export function useMyBets(addr: string | null, games: Game[], onSettled?: (b: My
       byMarket.set(e.market, cur);
     }
     const payTx = payTxs.current;
-    for (const e of paid ?? []) if (!payTx.has(e.market)) payTx.set(e.market, e.hash);
+    for (const e of paid) if (!payTx.has(e.market)) payTx.set(e.market, e.hash);
     const ids = [...byMarket.keys()];
     const markets = new Map<number, Market>();
     const missing: number[] = [];
@@ -187,7 +203,7 @@ export function useMyBets(addr: string | null, games: Game[], onSettled?: (b: My
       }
     }
     known.current = new Map(list.map((b) => [b.market, b.state]));
-    if (paid) {
+    {
       if (knownPaid.current) for (const b of list) if (b.payoutTx && !knownPaid.current.has(b.market)) paidRef.current?.(b);
       knownPaid.current = new Set(list.filter((b) => b.payoutTx).map((b) => b.market));
     }
@@ -202,7 +218,7 @@ export function useMyBets(addr: string | null, games: Game[], onSettled?: (b: My
     const run = () => load(addr).catch((e) =>
       setState((s) => ({ addr, bets: s?.addr === addr ? s.bets : null, error: (e as Error).message })));
     const first = setTimeout(run, 0);
-    const t = setInterval(run, 15_000);
+    const t = setInterval(run, 30_000); // the mainnet indexer rate-limits
     return () => { clearTimeout(first); clearInterval(t); };
   }, [addr, load]);
 

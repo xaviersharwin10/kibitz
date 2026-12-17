@@ -34,6 +34,8 @@ export type Network = {
   real: boolean;
   /** tx-indexer GraphQL endpoint: a wallet's own bets ("My bets"). */
   indexer: string;
+  /** A block before the realm's first bet: bounds indexer queries (9x faster). */
+  indexerFrom: number;
   /** On-demand relayer to wake while the site is open (mainnet). Empty: always on. */
   relayerUrl: string;
 };
@@ -49,6 +51,7 @@ export const NETWORKS: Record<NetworkId, Network> = {
     gnoweb: env.NEXT_PUBLIC_KIBITZ_GNOWEB ?? "https://onyx.testnets.gno.land",
     real: false,
     indexer: env.NEXT_PUBLIC_KIBITZ_INDEXER ?? "https://indexer.onyx.testnets.gno.land/graphql/query",
+    indexerFrom: Number(env.NEXT_PUBLIC_KIBITZ_INDEXER_FROM ?? 39_000), // v5 deployed at 39,649
     relayerUrl: env.NEXT_PUBLIC_KIBITZ_RELAYER_URL ?? "",
   },
   mainnet: {
@@ -61,6 +64,7 @@ export const NETWORKS: Record<NetworkId, Network> = {
     gnoweb: "https://gno.land",
     real: true,
     indexer: "https://indexer.gno.land/graphql/query",
+    indexerFrom: 2_300_000, // 15 Dec; the first mainnet game was created 17 Dec
     relayerUrl: "https://kibitz-relayer-mainnet.onrender.com",
   },
 };
