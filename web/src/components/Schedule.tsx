@@ -153,7 +153,7 @@ function SoonRow({ m, now }: { m: Match; now: number }) {
           {started ? "Going live" : startsIn(m.startsAt - now)}
           {m.featured && <span className="truncate font-black normal-case tracking-normal text-gold">★ {m.featured}</span>}
         </span>
-        {!started && config.real ? (
+        {!started ? ( /* TEMP: testnet too, for testing; restore "&& config.real" */
           <a href={calendarUrl(m)} target="_blank" rel="noreferrer" title="Add to Google Calendar"
             className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold text-white/80 hover:bg-gold hover:text-black">+ Calendar</a>
         ) : (
