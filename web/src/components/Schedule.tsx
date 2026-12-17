@@ -54,8 +54,7 @@ function when(ts: number): string {
 
 /**
  * Google Calendar "add event" link for a match (no account data in it).
- * Mainnet only: that's where real games get real-GNOT markets, so the
- * reminder links straight to the mainnet app.
+ * The reminder links back to the network it was added from.
  *
  * A template link can't carry an image or a colour, so the event stands out
  * with what it can carry: an emoji-led title and a formatted description
@@ -65,7 +64,7 @@ function calendarUrl(m: Match): string {
   const fmt = (t: number) => new Date(t * 1000).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
   const paired = !!(m.white && m.black);
   const who = paired ? `${lastName(m.white!)} vs ${lastName(m.black!)}` : m.event;
-  const site = typeof window !== "undefined" ? `${window.location.origin}/?net=mainnet` : "";
+  const site = typeof window !== "undefined" ? `${window.location.origin}/?net=${config.id}` : "";
   const elo = (e?: number) => (e ? ` (${e})` : "");
   const players = paired
     ? `<b>${m.white}</b>${elo(m.whiteElo)} <i>vs</i> <b>${m.black}</b>${elo(m.blackElo)}`
@@ -76,7 +75,7 @@ function calendarUrl(m: Match): string {
     `🏆 <b>${m.event}</b> · ${m.round}${m.featured ? ` · ★ ${m.featured}` : ""}`,
     players ? `⚔️ ${players}` : null,
     ``,
-    `Every move of this game is its own 60-second market on Gno.land:`,
+    `Every move of this game is its own 60-second market on Gno.land${config.real ? "" : " testnet"}:`,
     `<ul><li>👀 Watch the board, live from the broadcast</li><li>🎯 Call the move before it's played</li><li>💰 Right? Split the pot with everyone who saw it</li></ul>`,
     `👉 <a href="${site}"><b>Open Kibitz and play</b></a>`,
     ``,
@@ -175,7 +174,7 @@ function SoonRow({ m, now }: { m: Match; now: number }) {
           {started ? "Going live" : startsIn(m.startsAt - now)}
           {m.featured && <span className="truncate font-black normal-case tracking-normal text-gold">★ {m.featured}</span>}
         </span>
-        {!started ? ( /* TEMP: testnet too, for testing; restore "&& config.real" */
+        {!started ? (
           <a href={calendarUrl(m)} target="_blank" rel="noreferrer" title="Add to Google Calendar"
             className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold text-white/80 hover:bg-gold hover:text-black">+ Calendar</a>
         ) : (
