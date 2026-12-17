@@ -45,5 +45,8 @@ export function useRelayerWake(): RelayerStatus | null {
 /** "3 h 20 min" / "12 min". */
 export function inHours(sec: number): string {
   const m = Math.max(1, Math.round(sec / 60));
-  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`;
+  if (m < 60) return `${m} min`;
+  const h = Math.round(m / 60);
+  if (h < 48) return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`;
+  return `${Math.round(h / 24)} days`;
 }

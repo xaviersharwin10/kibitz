@@ -424,7 +424,9 @@ export default function KibitzApp() {
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-amber-500/10 px-4 py-2.5 text-sm text-amber-100 ring-1 ring-amber-400/30">
             <span>
               Mainnet markets are taking a break: the relayer&apos;s GNOT budget for now is used up.
-              {relayer.refillSec ? <> They resume in about <b>{inHours(relayer.refillSec)}</b>.</> : null}
+              {relayer.refillSec && relayer.refillSec < 3 * 86400
+                ? <> They resume in about <b>{inHours(relayer.refillSec)}</b>.</>
+                : <> More budget is on its way.</>}
             </span>
             <button onClick={() => switchNetwork("testnet")} className="rounded-full bg-white/10 px-3 py-1 text-xs font-bold hover:bg-white/20">
               Play free on testnet →
