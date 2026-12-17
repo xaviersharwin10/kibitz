@@ -147,7 +147,7 @@ Real GNOT changes three things:
 
 - **Live games only.** The admin called `SetReplayBets(false)`: the realm rejects bets on replays, and the app offers free calls on them instead.
 - **A relayer that only runs when someone is watching.** Following a game costs gas on every move. On mainnet the relayer sleeps until the web app asks for it (`POST /wake`, sent while a mainnet tab is open and visible), catches up the moves it missed in one batched transaction (each still checked on chain), and goes back to sleep 10 minutes after the last visitor leaves.
-- **A rolling budget, so it never runs dry.** The relayer may spend 7 GNOT up front plus 0.85 GNOT a day; unspent budget carries over, and a session in progress may overdraw by 1 GNOT so nobody is cut off mid-game. The budget is computed from the wallet balance itself, so a restart can't reset it. When it's spent, the app says when markets resume and points to testnet.
+- **A rolling budget, so it never runs dry.** The relayer may spend 9 GNOT up front plus 0.85 GNOT a day; unspent budget carries over, and a session in progress may overdraw by 1 GNOT so nobody is cut off mid-game. The budget is computed from the wallet balance itself, so a restart can't reset it. When it's spent, the app says when markets resume and points to testnet.
 
 ## On chain
 
