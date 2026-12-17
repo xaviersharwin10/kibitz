@@ -34,6 +34,8 @@ export type Network = {
   real: boolean;
   /** tx-indexer GraphQL endpoint: a wallet's own bets ("My bets"). */
   indexer: string;
+  /** On-demand relayer to wake while the site is open (mainnet). Empty: always on. */
+  relayerUrl: string;
 };
 
 export const NETWORKS: Record<NetworkId, Network> = {
@@ -47,6 +49,7 @@ export const NETWORKS: Record<NetworkId, Network> = {
     gnoweb: env.NEXT_PUBLIC_KIBITZ_GNOWEB ?? "https://onyx.testnets.gno.land",
     real: false,
     indexer: env.NEXT_PUBLIC_KIBITZ_INDEXER ?? "https://indexer.onyx.testnets.gno.land/graphql/query",
+    relayerUrl: env.NEXT_PUBLIC_KIBITZ_RELAYER_URL ?? "",
   },
   mainnet: {
     id: "mainnet",
@@ -58,6 +61,7 @@ export const NETWORKS: Record<NetworkId, Network> = {
     gnoweb: "https://gno.land",
     real: true,
     indexer: "https://indexer.gno.land/graphql/query",
+    relayerUrl: "https://kibitz-relayer-mainnet.onrender.com",
   },
 };
 

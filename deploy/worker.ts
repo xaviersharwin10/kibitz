@@ -17,7 +17,7 @@
 
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, utimesSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -111,8 +111,36 @@ children.forEach(start);
 // ---- health ----------------------------------------------------------------------
 
 const bootedAt = Date.now();
+// On demand (mainnet): the web app calls /wake while someone has the site
+// open; the relayer follows live games only then (relayer/src/budget.ts).
+// /status says whether it is following, asleep, or out of budget.
+const stateDir = join(root, "relayer", "state");
+const wakeFile = join(stateDir, "wake");
+const cors = { "access-control-allow-origin": "*", "cache-control": "no-store", "content-type": "application/json" };
+function status() {
+  try {
+    return JSON.parse(readFileSync(join(stateDir, "status.json"), "utf8"));
+  } catch {
+    return { state: "starting" };
+  }
+}
 createServer((req, res) => {
-  if (req.url !== "/" && req.url !== "/health") {
+  const path = (req.url ?? "/").split("?")[0];
+  if (path === "/wake" || path === "/status") {
+    if (path === "/wake") {
+      try {
+        mkdirSync(stateDir, { recursive: true });
+        const now = new Date();
+        closeSync(openSync(wakeFile, "a"));
+        utimesSync(wakeFile, now, now);
+      } catch (e) {
+        log("wake:", (e as Error).message);
+      }
+    }
+    res.writeHead(200, cors).end(JSON.stringify(status()));
+    return;
+  }
+  if (path !== "/" && path !== "/health") {
     res.writeHead(404).end();
     return;
   }

@@ -14,7 +14,11 @@
 //          --book 2 (delay for opening plies), --movetime 1500 (Stockfish ms),
 //          --live off (showcase without real games), --live-start-ply N,
 //          --replays off (live games only, for mainnet), --min-balance 8 (GNOT:
-//          start no new live game below it)
+//          start no new live game below it),
+//          --on-demand on (follow live games only while the site is open: see
+//          budget.ts) --idle 600 (s without a visitor before it sleeps),
+//          --budget-per-day 0.7 --budget-initial 2 --budget-start ISO
+//          --budget-from G --overdraft 1 --hard-floor 0.5 (GNOT; rolling budget)
 //
 // Crash-safe: all progress lives on chain. On restart with --game-id the
 // relayer reads the game's ply and open market from the realm and carries
@@ -26,6 +30,7 @@ import { fileURLToPath } from "node:url";
 import { balance, call, callBatch, chainNow, listKeys, payoutGas, qjson, resolveGas, TxError } from "./chain.ts";
 import { config } from "./config.ts";
 import { Engine } from "./engine.ts";
+import { budgetAt, budgetOpts, gnotStr, sinceWake, writeStatus, type BudgetOpts, type Status } from "./budget.ts";
 import { LiveSource, ReplaySource, type MoveSource } from "./sources.ts";
 import { fetchSchedule, sameLabel, type Match } from "../../web/src/lib/schedule.ts";
 
@@ -144,15 +149,26 @@ const PAYOUT_BATCH = 25;
 
 // ---- the game loop -----------------------------------------------------------
 
-// Catch-up batches: a ReportMove uses ~25-35M gas, a block allows 3B.
+// Catch-up batches: a block allows 3B gas. Inside a batch a ReportMove
+// measured ~7.5M gas (the realm is loaded once per tx), and the whole
+// offered fee is charged, so budget 12M each; a batch that runs out falls
+// back to one move at a time, which retries with more gas.
 const CATCHUP_BATCH = 16;
-const CATCHUP_GAS = 24_000_000; // per message, like ReportMove
+const CATCHUP_GAS = 12_000_000; // per message
 
-async function runGame(source: MoveSource, gameId: number, opts: { movetime: number; mode: "replay" | "live"; settle?: boolean }) {
+async function runGame(source: MoveSource, gameId: number, opts: {
+  movetime: number; mode: "replay" | "live"; settle?: boolean;
+  /** On demand: checked before each step; false pauses (the game stays live on chain). */
+  keepGoing?: () => Promise<boolean>;
+}) {
   const engine = new Engine();
   const resolver = setInterval(() => void resolveDue().catch((e) => log("resolver:", e.message)), 15_000);
   try {
     for (;;) {
+      if (opts.keepGoing && !(await opts.keepGoing())) {
+        log(`game #${gameId}: pausing (no visitors, or budget spent); the next wake catches up`);
+        return;
+      }
       const g = await qjson<GameView>(`GameJSON(${gameId})`);
       if (g.status !== "live") {
         log(`game #${gameId} is ${g.status} ${g.result}`);
@@ -328,6 +344,8 @@ async function showcase(opt: Record<string, string>) {
       window, movetime: Number(opt["movetime"] ?? 1500),
       startPly: opt["live-start-ply"] ? Number(opt["live-start-ply"]) : undefined,
       minBalance: BigInt(Math.round(Number(opt["min-balance"] ?? 0) * 1e6)),
+      idleSec: opt["on-demand"] !== undefined ? Number(opt["idle"] ?? 600) : undefined,
+      budget: budgetOpts(opt, await balance(keyAddress(config.keys.relayer))),
     });
   }
 
@@ -382,19 +400,47 @@ async function showcase(opt: Record<string, string>) {
 const lichessGet = (u: string) =>
   fetch(u, { headers: { "User-Agent": "kibitz-relayer/0.1 (hackathon project)" }, signal: AbortSignal.timeout(20_000) });
 
-async function liveDirector(opt: { window: number; movetime: number; startPly?: number; minBalance?: bigint }) {
+async function liveDirector(opt: {
+  window: number; movetime: number; startPly?: number; minBalance?: bigint;
+  /** On demand (mainnet): follow games only while the site is open, within a rolling budget. */
+  idleSec?: number; budget?: BudgetOpts | null;
+}) {
   // Usually one real game at a time (one busy market beats several empty
   // ones), but a featured game (super-GMs, star players) goes live as soon
   // as it starts, even next to another.
   const running = new Set<string>();
+  const onDemand = opt.idleSec != null;
+  const me = keyAddress(config.keys.relayer);
+
+  // Spending gate. A game already running may borrow up to the overdraft,
+  // so a visitor is never cut off mid-session; a new one needs budget left.
+  let last: { at: number; bal: bigint } | null = null;
+  const wallet = async () => {
+    if (!last || Date.now() - last.at > 20_000) last = { at: Date.now(), bal: await balance(me) };
+    return last.bal;
+  };
+  const awake = () => !onDemand || sinceWake() < opt.idleSec!;
+  const budget = async () => (opt.budget ? budgetAt(opt.budget, await wallet(), Math.floor(Date.now() / 1000)) : null);
+  const mayContinue = async () => {
+    if (!awake()) return false;
+    const b = await budget();
+    return !b || b.budget > -opt.budget!.overdraft;
+  };
+
+  let schedule: Match[] = [];
+  let scheduleAt = 0;
+  let quietLogged = "";
   for (;;) {
     try {
-      const schedule = await fetchSchedule(lichessGet);
+      if (Date.now() - scheduleAt > 120_000) {
+        schedule = await fetchSchedule(lichessGet);
+        scheduleAt = Date.now();
+      }
       const labels = schedule.map((m) => m.label).filter((l): l is string => !!l);
       // A live game left on chain by an earlier run that is no longer on
       // the schedule (its game ended while we were down): close it, so
       // the app doesn't show a frozen "live" board.
-      if (running.size === 0) {
+      if (running.size === 0 && awake()) {
         for (const g of (await recentGames()).filter((g) => g.mode === "live" && g.status === "live")) {
           if (labels.some((l) => sameLabel(l, g.label))) continue;
           log(`live: closing stale game #${g.id} (${g.label})`);
@@ -403,35 +449,59 @@ async function liveDirector(opt: { window: number; movetime: number; startPly?: 
       }
       const live = schedule.filter((m) => m.markets && m.live && m.gameId && m.label && !running.has(m.label));
       const pick = [...live.filter((m) => m.featured), ...(running.size === 0 ? live.filter((m) => !m.featured).slice(0, 1) : [])];
-      // Spending cap: below the floor, finish the games already running but
-      // start no new ones (each costs a few GNOT in gas and history).
-      if (pick.length && opt.minBalance) {
-        const bal = await balance(keyAddress(config.keys.relayer));
-        if (bal < opt.minBalance) {
-          log(`live: relayer balance ${Number(bal) / 1e6} GNOT is under the ${Number(opt.minBalance) / 1e6} GNOT floor; not starting ${pick.length} game(s)`);
+      const b = await budget();
+      let state: Status["state"] = running.size ? "following" : "no-game";
+      if (pick.length) {
+        // Nobody watching: start nothing (and spend nothing).
+        if (!awake()) {
+          state = running.size ? "following" : "asleep";
           pick.length = 0;
+        } else if (b && b.budget <= 0n) {
+          state = running.size ? "following" : "out-of-budget";
+          if (quietLogged !== "budget") log(`live: budget spent (${gnotStr(b.budget)} GNOT); next session in ${Math.round(b.refillSec / 60)} min`);
+          quietLogged = "budget";
+          pick.length = 0;
+        } else if (opt.minBalance && (await wallet()) < opt.minBalance) {
+          // Spending cap: below the floor, finish the games already running
+          // but start no new ones (each costs a few GNOT in gas and history).
+          log(`live: relayer balance ${Number(await wallet()) / 1e6} GNOT is under the ${Number(opt.minBalance) / 1e6} GNOT floor; not starting ${pick.length} game(s)`);
+          state = running.size ? "following" : "out-of-budget";
+          pick.length = 0;
+        } else {
+          state = "waking";
+          quietLogged = "";
         }
       }
       for (const m of pick) {
         const label = m.label!;
         running.add(label);
         if (m.featured) log(`live: featured (${m.featured}): ${label}`);
-        void runLive(m, opt)
+        void runLive(m, { ...opt, keepGoing: onDemand || opt.budget ? mayContinue : undefined })
           .catch((e) => log(`live: ${label} stopped (${(e as Error).message}); will pick it up again`))
           .finally(() => running.delete(label));
       }
-      if (running.size === 0 && !pick.length && schedule[0]) {
+      if (running.size === 0 && !pick.length && schedule[0] && state === "no-game") {
         const s = schedule[0];
-        log(`live: nothing on now; next ${s.label ?? s.event + " " + s.round} at ${new Date(s.startsAt * 1000).toISOString()}`);
+        const msg = `live: nothing on now; next ${s.label ?? s.event + " " + s.round} at ${new Date(s.startsAt * 1000).toISOString()}`;
+        if (quietLogged !== msg) log(msg);
+        quietLogged = msg;
+      }
+      if (onDemand || opt.budget) {
+        writeStatus({
+          onDemand, awake: awake(), following: [...running], state,
+          balance: gnotStr(await wallet()), budget: b ? gnotStr(b.budget) : null, refillSec: b?.refillSec ?? 0,
+          at: new Date().toISOString(),
+        });
       }
     } catch (e) {
       log("live: schedule:", (e as Error).message);
     }
-    await sleep(120_000);
+    // On demand: look often, so a visitor's wake starts a game within seconds.
+    await sleep(onDemand ? 10_000 : 120_000);
   }
 }
 
-async function runLive(m: Match, opt: { window: number; movetime: number; startPly?: number }) {
+async function runLive(m: Match, opt: { window: number; movetime: number; startPly?: number; keepGoing?: () => Promise<boolean> }) {
   log(`live: going live on ${m.label} (lichess ${m.roundId}/${m.gameId})`);
   const src = new LiveSource(m.roundId, m.gameId);
   try {
@@ -443,7 +513,7 @@ async function runLive(m: Match, opt: { window: number; movetime: number; startP
   const gameId = await ensureGame(m.label!, "live", m.white!, m.black!, {
     "start-ply": String(opt.startPly ?? 0), window: String(opt.window),
   });
-  await runGame(src, gameId, { movetime: opt.movetime, mode: "live", settle: false });
+  await runGame(src, gameId, { movetime: opt.movetime, mode: "live", settle: false, keepGoing: opt.keepGoing });
 }
 
 // ---- main ------------------------------------------------------------------------

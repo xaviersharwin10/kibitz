@@ -17,6 +17,7 @@ import { ScheduleBanner } from "./Schedule";
 import { Intro } from "./Intro";
 import { MyBets } from "./MyBets";
 import { useMyBets, type MyBet } from "@/lib/mybets";
+import { inHours, useRelayerWake } from "@/lib/wake";
 import { LeaderTable } from "./LeaderTable";
 import { Confetti, PlayerPlate, RevealOverlay } from "./Stage";
 
@@ -252,6 +253,8 @@ export default function KibitzApp() {
 
   // My bets: read from the chain, so results reach you on any game, any device.
   const [betsOpen, setBetsOpen] = useState(false);
+  // Mainnet: keep the on-demand relayer awake while this page is open.
+  const relayer = useRelayerWake();
   const onBetSettled = (b: MyBet) => {
     const pick = b.picks.join(" + ");
     if (b.state === "won") flash("ok", `🎯 ${pick} was right! +${gnot(b.payout - b.staked, 4)} GNOT (${gnot(b.payout, 4)} back to your wallet)`);
@@ -416,6 +419,26 @@ export default function KibitzApp() {
             {net.real ? "Gno.land" : "The testnet"} is slow to answer right now. Retrying automatically…
           </div>
         )}
+
+        {relayer && (relayer.state === "out-of-budget" ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-amber-500/10 px-4 py-2.5 text-sm text-amber-100 ring-1 ring-amber-400/30">
+            <span>
+              Mainnet markets are taking a break: the relayer&apos;s GNOT budget for now is used up.
+              {relayer.refillSec ? <> They resume in about <b>{inHours(relayer.refillSec)}</b>.</> : null}
+            </span>
+            <button onClick={() => switchNetwork("testnet")} className="rounded-full bg-white/10 px-3 py-1 text-xs font-bold hover:bg-white/20">
+              Play free on testnet →
+            </button>
+          </div>
+        ) : relayer.state === "waking" || relayer.state === "starting" || !relayer.awake ? (
+          <div className="flex items-center gap-2 rounded-xl bg-sky-500/10 px-4 py-2.5 text-sm text-sky-100 ring-1 ring-sky-400/30">
+            <span className="live-dot h-2 w-2 shrink-0 rounded-full bg-sky-300" />
+            <span>
+              Waking the mainnet relayer for you. It follows live games only while someone is watching, to save real GNOT.
+              It catches up with the live board, then markets open from the next move (about a minute).
+            </span>
+          </div>
+        ) : null)}
 
         {introOpen && <Intro onClose={closeIntro} />}
 
