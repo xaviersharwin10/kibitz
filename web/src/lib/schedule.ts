@@ -163,3 +163,15 @@ async function boardOne(get: (url: string) => Promise<Response>, roundId: string
   const body = (await res.json()) as { games?: RoundGame[] };
   return body.games?.[0] ?? null;
 }
+
+let cache: { at: number; list: Promise<Match[]> } | null = null;
+
+/** fetchSchedule for the browser, shared by everything on the page for up to `maxAgeMs`. */
+export function cachedSchedule(maxAgeMs = 4 * 60_000): Promise<Match[]> {
+  if (!cache || Date.now() - cache.at > maxAgeMs) {
+    const list = fetchSchedule();
+    cache = { at: Date.now(), list };
+    list.catch(() => (cache = null)); // retry on the next call
+  }
+  return cache.list;
+}

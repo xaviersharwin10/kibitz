@@ -2,11 +2,13 @@
 
 import type { Market } from "@/lib/chain";
 import { displayName } from "@/lib/moves";
+import { fmtClock } from "@/lib/clocks";
 
 /** Name plate above/below the board, like a broadcast lower-third. */
-export function PlayerPlate({ name, white, toMove, thinking, result, captured = [], plus = 0 }: {
+export function PlayerPlate({ name, white, toMove, thinking, result, captured = [], plus = 0, clock, ticking = false }: {
   name: string; white: boolean; toMove: boolean; thinking: boolean; result?: string;
   captured?: string[]; plus?: number; // pieces this player has taken, material lead
+  clock?: number; ticking?: boolean; // seconds left on the player's clock, and whether it's running
 }) {
   return (
     <div className={`flex items-center gap-3 rounded-xl px-3 py-2 transition ${toMove ? "bg-white/[0.06] ring-1 ring-gold/40" : "bg-white/[0.02] ring-1 ring-white/5"}`}>
@@ -32,7 +34,22 @@ export function PlayerPlate({ name, white, toMove, thinking, result, captured = 
           )
         ) : null}
       </div>
+      {clock != null && <ChessClock secs={clock} running={ticking} active={toMove && !result} />}
     </div>
+  );
+}
+
+/** The player's game clock, like a broadcast's: gold while it runs, red under five minutes. */
+function ChessClock({ secs, running, active }: { secs: number; running: boolean; active: boolean }) {
+  const low = secs < 300;
+  return (
+    <span title={running ? "Clock running (from the Lichess broadcast)" : "Time left after this player's last move"}
+      className={`shrink-0 rounded-lg px-2 py-1 font-mono text-sm font-bold tabular-nums ring-1 sm:px-2.5 sm:text-base ${
+        active ? (low ? "bg-rose-500/20 text-rose-200 ring-rose-400/50" : "bg-gold/15 text-gold ring-gold/45") : "bg-black/30 text-white/55 ring-white/10"
+      }`}>
+      {running && <span className="live-dot mr-1.5 inline-block h-1.5 w-1.5 -translate-y-0.5 rounded-full bg-current" />}
+      {fmtClock(secs)}
+    </span>
   );
 }
 

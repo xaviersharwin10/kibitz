@@ -14,6 +14,7 @@ import { CallPanel } from "./CallPanel";
 import { activityOf, busiestGame, etaText, pickerGames, secondsToNext, upNext, type Activity } from "@/lib/showcase";
 import { EventCard, Scoresheet, ThemePicker, UpNext } from "./Broadcast";
 import { GamesPanel } from "./Schedule";
+import { useClocks } from "@/lib/clocks";
 import { Intro } from "./Intro";
 import { MyBets } from "./MyBets";
 import { useMyBets, type MyBet } from "@/lib/mybets";
@@ -393,6 +394,7 @@ export default function KibitzApp() {
 
   const whiteToMove = (showFen ?? "").split(" ")[1] !== "b";
   const mat = material(showFen ?? "");
+  const clocks = useClocks(game ?? undefined, showFen);
   const mover = market ? surname(market.whiteToMove ? game?.white ?? "" : game?.black ?? "") : "";
   const [wRes, bRes] = splitResult(game?.status === "finished" ? game.result : "");
   const picker = useMemo(() => pickerGames(games, gameId), [games, gameId]);
@@ -510,7 +512,7 @@ export default function KibitzApp() {
             <section className="order-1 min-w-0 xl:order-2">
               <div className="mx-auto w-full max-w-[calc(100vh-215px)] space-y-2.5">
                 <PlayerPlate name={game.black} white={false} toMove={game.status === "live" && !whiteToMove} thinking={open || market?.status === "open"} result={bRes}
-                  captured={mat.byBlack} plus={Math.max(0, -mat.diff)} />
+                  captured={mat.byBlack} plus={Math.max(0, -mat.diff)} clock={clocks.black} ticking={clocks.ticking === "b"} />
                 <div>
                   <div className="relative">
                     <Board
@@ -527,7 +529,7 @@ export default function KibitzApp() {
                   </div>
                 </div>
                 <PlayerPlate name={game.white} white toMove={game.status === "live" && whiteToMove} thinking={open || market?.status === "open"} result={wRes}
-                  captured={mat.byWhite} plus={Math.max(0, mat.diff)} />
+                  captured={mat.byWhite} plus={Math.max(0, mat.diff)} clock={clocks.white} ticking={clocks.ticking === "w"} />
                 <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-1 text-xs text-white/45">
                   <span>
                     {game.mode === "replay"

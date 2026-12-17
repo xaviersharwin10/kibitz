@@ -8,7 +8,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { Game } from "@/lib/chain";
 import { config } from "@/lib/config";
-import { fetchSchedule, lastName, sameLabel, type Match } from "@/lib/schedule";
+import { cachedSchedule, lastName, sameLabel, type Match } from "@/lib/schedule";
 
 const REFRESH_MS = 5 * 60_000;
 
@@ -16,7 +16,7 @@ function useSchedule(): Match[] | null {
   const [list, setList] = useState<Match[] | null>(null);
   useEffect(() => {
     let alive = true;
-    const load = () => fetchSchedule().then((m) => alive && setList(m)).catch(() => {}); // keep the last list
+    const load = () => cachedSchedule().then((m) => alive && setList(m)).catch(() => {}); // keep the last list
     load();
     const t = setInterval(load, REFRESH_MS);
     return () => {
