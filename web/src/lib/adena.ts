@@ -83,18 +83,41 @@ const MAX_DEPOSIT: Record<string, number> = { Bet: 700_000, Claim: 300_000, SetN
  */
 const GAS: Record<string, number> = { Bet: 25_000_000, Claim: 25_000_000, SetName: 15_000_000 };
 
+/** Spendable ugnot from Adena's account info ("123ugnot,..."); null if unknown. */
+async function balanceOf(a: Adena): Promise<number | null> {
+  const r = await a.GetAccount().catch(() => null);
+  const m = r?.status === "success" ? /(\d+)ugnot/.exec(r.data.coins || "") : null;
+  return m ? Number(m[1]) : null;
+}
+
+const gnot = (u: number) => (u / 1e6).toFixed(2);
+
 export async function callRealm(caller: string, func: string, args: string[], sendUgnot = 0, gasWanted = GAS[func] ?? 40_000_000) {
   const a = window.adena;
   if (!a) throw new Error("Adena wallet not found");
+  const fee = Math.ceil(gasWanted / 1000);
+  // Adena refuses unless balance >= send + fee + max_deposit, so fit the
+  // ceiling to what the wallet can actually cover (the chain charges only
+  // the bytes really stored, ~0.27 GNOT for a repeat bet).
+  let deposit = MAX_DEPOSIT[func] ?? 1_000_000;
+  const bal = await balanceOf(a);
+  if (bal !== null) {
+    const room = bal - sendUgnot - fee;
+    const need = func === "Bet" ? 280_000 : 50_000;
+    if (room < need) {
+      throw new Error(`Not enough GNOT: this needs about ${gnot(sendUgnot + fee + need)} GNOT (stake + fee + on-chain storage), wallet has ${gnot(bal)}.`);
+    }
+    deposit = Math.min(deposit, room);
+  }
   const res = await a.DoContract({
     messages: [{
       type: "/vm.m_call",
       value: {
         caller, send: sendUgnot > 0 ? `${sendUgnot}ugnot` : "", pkg_path: config.realm, func, args,
-        max_deposit: `${MAX_DEPOSIT[func] ?? 1_000_000}ugnot`,
+        max_deposit: `${deposit}ugnot`,
       },
     }],
-    gasFee: Math.ceil(gasWanted / 1000),
+    gasFee: fee,
     gasWanted,
   });
   if (res.status !== "success") {
