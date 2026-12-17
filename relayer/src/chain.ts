@@ -94,10 +94,10 @@ export type TxResult = { ok: true; gasUsed: number; storageFee: number; data: st
 // broadcasts, so a call that would run out fails for free and is retried
 // with double the gas (see callNow).
 const GAS: Record<string, number> = {
-  CreateGame: 25_000_000, // ~16M
-  OpenMarket: 25_000_000, // ~20M
-  ReportMove: 24_000_000, // median 17.8M, p90 18.6M over a full game; rare 37M moves retry
-  EndGame: 20_000_000, // ~11M
+  CreateGame: 22_000_000, // median 18.9M, max 21.4M
+  OpenMarket: 22_000_000, // median 19.5M, p99 21.2M (Onyx, 579 calls)
+  ReportMove: 22_000_000, // median 19.1M, p90 20.9M (Onyx, 900 calls); ~10% retry at 44M
+  EndGame: 19_000_000, // median 13.7M, max 17.4M
   Prune: 25_000_000, // ~11M for one market
   Bet: 20_000_000, // ~12M
   Claim: 20_000_000,

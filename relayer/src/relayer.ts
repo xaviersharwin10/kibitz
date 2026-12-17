@@ -132,7 +132,7 @@ async function resolveDue(): Promise<number> {
     // prunes a few as well; this catches up when a game has ended.)
     if (paidAny) {
       try {
-        const r = await call(config.keys.relayer, "Prune", [20], { gas: 40_000_000 });
+        const r = await call(config.keys.relayer, "Prune", [20], { gas: 16_000_000 });
         const n = Number(r.data.match(/^(\d+)/)?.[1] ?? 0);
         if (n) log(`pruned ${n} settled market(s); storage deposit back: ${Math.max(0, -r.storageFee)}ugnot`);
       } catch (e) {
