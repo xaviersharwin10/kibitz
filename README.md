@@ -153,11 +153,11 @@ Real GNOT changes three things:
 
 | Path | Testnet `onyx-1` | Mainnet `gnoland-1` |
 | --- | --- | --- |
-| Realm | `gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/v5` | `gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz` |
-| Chess engine (vendored GnoChess + UCI/FEN helpers) | `gno.land/p/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/chess` | same path |
-| Zobrist hashing (repetition detection) | `…/kibitz/chess/zobrist` | same path |
-| Parimutuel math | `…/kibitz/pool` | same path |
-| SVG board and odds bars | `…/kibitz/svg` | same path |
+| Realm | [`gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/v5`](https://onyx.testnets.gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/v5) | [`gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz`](https://gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz) |
+| Chess engine (vendored GnoChess + UCI/FEN helpers) | `gno.land/p/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/chess` | [same path](https://gno.land/p/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/chess) |
+| Zobrist hashing (repetition detection) | `…/kibitz/chess/zobrist` | [same path](https://gno.land/p/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/chess/zobrist) |
+| Parimutuel math | `…/kibitz/pool` | [same path](https://gno.land/p/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/pool) |
+| SVG board and odds bars | `…/kibitz/svg` | [same path](https://gno.land/p/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/svg) |
 
 gnoweb pages: `:` (home), `:game/{id}`, `:market/{id}`, `:leaderboard`, `:audit`.
 Earlier testnet realms (`…/kibitz` to `…/kibitz/v4`) are kept for history: v4 stored

@@ -49,10 +49,10 @@ Kibitz turns each move of a grandmaster chess game into a tiny parimutuel market
 **For players.** Each player's clock is shown and ticks live. Upcoming games can be added to Google Calendar in one tap. "My bets" lists every bet with its result and links to the bet and payout transactions. Payouts arrive automatically, with no Claim needed.
 
 **The Gno component.**
-- `r/…/kibitz` is the realm (`r/…/kibitz/v5` on testnet). It holds games, markets, bets, disputes, automatic payouts (with Claim as a fallback), the leaderboard, a public audit log of every privileged action, and `Render()` pages with an SVG board, odds bars and Bet links.
-- `p/…/kibitz/chess` is a FIDE-rules move validator, vendored and updated from GnoChess, with tests that replay 991 plies of real World Championship games.
-- `p/…/kibitz/pool` is generic parimutuel math: integer-only, 128-bit mulDiv, and a dust counter, so the payouts plus dust always equal the pool. It is reusable by any realm.
-- `p/…/kibitz/svg` renders a FEN as an SVG board, plus odds bars.
+- [`r/…/kibitz`](https://gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz) is the realm ([`r/…/kibitz/v5`](https://onyx.testnets.gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/v5) on testnet). It holds games, markets, bets, disputes, automatic payouts (with Claim as a fallback), the leaderboard, a public audit log of every privileged action, and `Render()` pages with an SVG board, odds bars and Bet links.
+- [`p/…/kibitz/chess`](https://gno.land/p/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/chess) is a FIDE-rules move validator, vendored and updated from GnoChess, with tests that replay 991 plies of real World Championship games.
+- [`p/…/kibitz/pool`](https://gno.land/p/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/pool) is generic parimutuel math: integer-only, 128-bit mulDiv, and a dust counter, so the payouts plus dust always equal the pool. It is reusable by any realm.
+- [`p/…/kibitz/svg`](https://gno.land/p/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz/svg) renders a FEN as an SVG board, plus odds bars.
 
 **Quality.**
 - Tests cover every failure path: wrong relayer, illegal move, bet after close, double claim, voided-market refund, early-report void, disputes, the bettor cap, and payouts with real coins (filetests).
