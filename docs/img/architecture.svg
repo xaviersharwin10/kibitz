@@ -1,0 +1,184 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0d0f14"/>
+      <stop offset="1" stop-color="#07080b"/>
+    </linearGradient>
+    <linearGradient id="chain" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a2110"/>
+      <stop offset="1" stop-color="#15120b"/>
+    </linearGradient>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#9aa3b2"/>
+    </marker>
+    <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#f5c451"/>
+    </marker>
+    <marker id="e" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#4ade80"/>
+    </marker>
+    <style>
+      .box { fill: #12151c; stroke: #2a2f3a; stroke-width: 1.5; }
+      .h { fill: #ffffff; font-size: 19px; font-weight: 700; }
+      .s { fill: #9aa3b2; font-size: 13px; }
+      .t { fill: #d7dbe3; font-size: 14px; }
+      .k { fill: #f5c451; font-size: 11px; font-weight: 800; letter-spacing: 2px; }
+      .n { fill: #0b0b0b; font-size: 13px; font-weight: 900; }
+      .lab { fill: #c9ced8; font-size: 13px; }
+      .line { stroke: #9aa3b2; stroke-width: 2; fill: none; }
+      .gold { stroke: #f5c451; stroke-width: 2.5; fill: none; }
+      .green { stroke: #4ade80; stroke-width: 2.5; fill: none; }
+      .dash { stroke-dasharray: 6 5; }
+      .pkg { fill: #1d1a12; stroke: #5c4a1e; stroke-width: 1.2; }
+    </style>
+  </defs>
+
+  <rect width="1280" height="720" rx="18" fill="url(#bg)"/>
+
+  <!-- Title -->
+  <text x="40" y="52" fill="#fff" font-size="26" font-weight="800">Kibitz <tspan fill="#f5c451" font-style="italic" font-family="Georgia, serif">call the next move</tspan></text>
+  <text x="40" y="78" class="s">Per-move chess prediction markets. The chain checks every move is legal before anyone is paid.</text>
+
+  <!-- ========== 1. SOURCES ========== -->
+  <text x="40" y="128" class="k">THE GAME</text>
+  <rect x="40" y="140" width="230" height="96" rx="14" class="box"/>
+  <text x="60" y="172" class="h">♟ Lichess broadcast</text>
+  <text x="60" y="196" class="s">Live PGN of top classical</text>
+  <text x="60" y="214" class="s">games (board 1, 2600+)</text>
+
+  <rect x="40" y="252" width="230" height="78" rx="14" class="box"/>
+  <text x="60" y="284" class="h">↺ Famous replays</text>
+  <text x="60" y="306" class="s">WCC 2026 · 2013 · Kasparov 1999</text>
+
+  <!-- ========== 2. RELAYER ========== -->
+  <text x="40" y="392" class="k">THE RELAYER</text>
+  <rect x="40" y="404" width="230" height="226" rx="14" class="box"/>
+  <text x="60" y="436" class="h">⚙ Relayer</text>
+  <text x="60" y="458" class="s">TypeScript · Docker on Render</text>
+  <text x="60" y="490" class="t">• Detects each new move</text>
+  <text x="60" y="514" class="t">• Stockfish picks the top 3</text>
+  <text x="60" y="538" class="t">• Opens, reports, settles</text>
+  <text x="60" y="562" class="t">• Crash-safe: state on chain</text>
+  <text x="60" y="586" class="t">• Mainnet: wakes on demand,</text>
+  <text x="74" y="606" class="t">rolling GNOT budget</text>
+
+  <path d="M270 188 H 296 V 362 H 155" class="line"/>
+  <path d="M270 291 H 296" class="line"/>
+  <path d="M155 330 V 398" class="line" marker-end="url(#a)"/>
+  <text x="166" y="352" class="lab">moves</text>
+
+  <!-- ========== 3. CHAIN ========== -->
+  <text x="350" y="128" class="k">GNO.LAND · onyx-1 testnet and gnoland-1 mainnet</text>
+  <rect x="350" y="140" width="560" height="490" rx="18" fill="url(#chain)" stroke="#f5c451" stroke-opacity="0.55" stroke-width="2"/>
+
+  <text x="378" y="180" fill="#fff" font-size="22" font-weight="800">r/kibitz <tspan fill="#c9b27a" font-size="14" font-weight="500">the realm</tspan></text>
+
+  <!-- realm features -->
+  <g>
+    <rect x="378" y="200" width="160" height="62" rx="10" class="box"/>
+    <text x="394" y="226" fill="#fff" font-size="15" font-weight="700">Games</text>
+    <text x="394" y="246" class="s">position on chain</text>
+
+    <rect x="552" y="200" width="160" height="62" rx="10" class="box"/>
+    <text x="568" y="226" fill="#fff" font-size="15" font-weight="700">Markets</text>
+    <text x="568" y="246" class="s">1 per move, 3 + other</text>
+
+    <rect x="726" y="200" width="160" height="62" rx="10" class="box"/>
+    <text x="742" y="226" fill="#fff" font-size="15" font-weight="700">Bets &amp; payouts</text>
+    <text x="742" y="246" class="s">people only, 0% fee</text>
+
+    <rect x="378" y="276" width="160" height="62" rx="10" class="box"/>
+    <text x="394" y="302" fill="#fff" font-size="15" font-weight="700">Disputes</text>
+    <text x="394" y="322" class="s">bonded, 3-min window</text>
+
+    <rect x="552" y="276" width="160" height="62" rx="10" class="box"/>
+    <text x="568" y="302" fill="#fff" font-size="15" font-weight="700">Leaderboard</text>
+    <text x="568" y="322" class="s">profit and accuracy</text>
+
+    <rect x="726" y="276" width="160" height="62" rx="10" class="box"/>
+    <text x="742" y="302" fill="#fff" font-size="15" font-weight="700">Render()</text>
+    <text x="742" y="322" class="s">gnoweb pages, SVG</text>
+  </g>
+
+  <!-- lifecycle -->
+  <text x="378" y="378" class="k">EVERY MOVE</text>
+  <g font-size="14">
+    <rect x="378" y="390" width="118" height="54" rx="27" fill="#f5c451"/>
+    <text x="437" y="413" text-anchor="middle" class="n">OPEN</text>
+    <text x="437" y="432" text-anchor="middle" fill="#3a2c08" font-size="11">legal candidates</text>
+
+    <rect x="520" y="390" width="118" height="54" rx="27" fill="#f5c451"/>
+    <text x="579" y="413" text-anchor="middle" class="n">BET · 60 s</text>
+    <text x="579" y="432" text-anchor="middle" fill="#3a2c08" font-size="11">GNOT from wallets</text>
+
+    <rect x="662" y="390" width="118" height="54" rx="27" fill="#f5c451"/>
+    <text x="721" y="413" text-anchor="middle" class="n">REPORT</text>
+    <text x="721" y="432" text-anchor="middle" fill="#3a2c08" font-size="11">move checked legal</text>
+
+    <rect x="378" y="456" width="508" height="40" rx="20" fill="#4ade80" fill-opacity="0.14" stroke="#4ade80" stroke-opacity="0.6"/>
+    <text x="632" y="481" text-anchor="middle" fill="#bbf7d0" font-size="13" font-weight="700">SETTLE after the dispute window → winners paid automatically</text>
+  </g>
+  <path d="M496 417 H 516" class="gold" marker-end="url(#g)"/>
+  <path d="M638 417 H 658" class="gold" marker-end="url(#g)"/>
+  <path d="M780 417 C 830 417, 830 440, 830 452" class="gold" marker-end="url(#g)"/>
+
+  <!-- packages -->
+  <text x="378" y="530" class="k">PACKAGES IT IMPORTS</text>
+  <rect x="378" y="542" width="160" height="66" rx="10" class="pkg"/>
+  <text x="394" y="568" fill="#f5c451" font-size="15" font-weight="700">p/kibitz/chess</text>
+  <text x="394" y="590" class="s">FIDE rules, legality</text>
+
+  <rect x="552" y="542" width="160" height="66" rx="10" class="pkg"/>
+  <text x="568" y="568" fill="#f5c451" font-size="15" font-weight="700">p/kibitz/pool</text>
+  <text x="568" y="590" class="s">parimutuel, integer</text>
+
+  <rect x="726" y="542" width="160" height="66" rx="10" class="pkg"/>
+  <text x="742" y="568" fill="#f5c451" font-size="15" font-weight="700">p/kibitz/svg</text>
+  <text x="742" y="590" class="s">FEN → board, odds</text>
+
+  <!-- relayer -> chain -->
+  <path d="M270 470 H 344" class="gold" marker-end="url(#g)"/>
+  <text x="300" y="460" text-anchor="middle" fill="#f5c451" font-size="13" font-weight="700">txs</text>
+  <text x="278" y="494" class="s">Open</text>
+  <text x="278" y="510" class="s">Report</text>
+  <text x="278" y="526" class="s">Payout</text>
+
+  <!-- ========== 4. PLAYERS ========== -->
+  <text x="990" y="128" class="k">THE PLAYERS</text>
+  <rect x="990" y="140" width="250" height="176" rx="14" class="box"/>
+  <text x="1010" y="172" class="h">▣ Web app</text>
+  <text x="1010" y="194" class="s">Next.js on Vercel · phone-ready</text>
+  <text x="1010" y="224" class="t">• Live board + bet slip</text>
+  <text x="1010" y="248" class="t">• My bets, with tx links</text>
+  <text x="1010" y="272" class="t">• Testnet / Mainnet switch</text>
+  <text x="1010" y="296" class="t">• Free calls, no wallet</text>
+
+  <rect x="990" y="332" width="250" height="70" rx="14" class="box"/>
+  <text x="1010" y="362" class="h">◆ Adena wallet</text>
+  <text x="1010" y="384" class="s">signs every bet</text>
+
+  <rect x="990" y="418" width="250" height="78" rx="14" class="box"/>
+  <text x="1010" y="448" class="h">⌘ gnoweb</text>
+  <text x="1010" y="470" class="s">play with no frontend at all</text>
+
+  <rect x="990" y="512" width="250" height="118" rx="14" class="box"/>
+  <text x="1010" y="542" class="h">⌕ tx-indexer · gnoscan</text>
+  <text x="1010" y="566" class="s">bet and payout history,</text>
+  <text x="1010" y="584" class="s">transaction links</text>
+
+  <!-- players <-> chain -->
+  <path d="M914 228 H 984" class="line" marker-end="url(#a)"/>
+  <text x="949" y="218" text-anchor="middle" class="lab">state</text>
+  <path d="M986 367 H 916" class="gold" marker-end="url(#g)"/>
+  <text x="949" y="357" text-anchor="middle" fill="#f5c451" font-size="13" font-weight="700">Bet</text>
+  <path d="M914 457 H 984" class="line" marker-end="url(#a)"/>
+  <text x="949" y="447" text-anchor="middle" class="lab">pages</text>
+  <path d="M914 571 H 984" class="green" marker-end="url(#e)"/>
+  <text x="949" y="561" text-anchor="middle" fill="#86efac" font-size="13">events</text>
+
+  <!-- wake ping (mainnet) -->
+  <path d="M1115 640 V 676 H 155 V 636" class="line dash" marker-end="url(#a)"/>
+  <text x="640" y="668" text-anchor="middle" class="s">mainnet: an open tab sends POST /wake · the relayer sleeps when nobody is watching</text>
+
+  <text x="1240" y="706" text-anchor="end" fill="#4b5262" font-size="11">gno.land/r/g194pvmjj3saxcp675ucp2atq0t9ls8djsuuantz/kibitz</text>
+</svg>

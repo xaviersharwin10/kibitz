@@ -94,28 +94,12 @@ Measured on chain, not estimated:
 
 ## How it works
 
-```
-Lichess broadcast (live PGN)          data/captures/*.pgn (replay)
-               \                          /
-                v                        v
-        ┌──────────── relayer (Node/TS) ─────────────┐
-        │ parse PGN → new ply → Stockfish top-3 →     │
-        │ OpenMarket / ReportMove / Resolve / Payout  │
-        └───────────────┬────────────────────────────┘
-                        │ txs (gnokey)
-                        v
- ┌──────────── gno.land/r/<addr>/kibitz (realm) ─────────────┐
- │ games, markets, bets, disputes, payouts, leaderboard,      │
- │ audit log, Render() → gnoweb pages with SVG board + odds   │
- │ imports:                                                   │
- │   p/<addr>/kibitz/chess  FIDE-rules move validation, FEN   │
- │   p/<addr>/kibitz/pool   parimutuel math (generic)         │
- │   p/<addr>/kibitz/svg    FEN → SVG board, odds bars        │
- └────────────────────────────────────────────────────────────┘
-                        ^  qeval / Render over RPC, txs via Adena
-                        │  bet + payout history via tx-indexer
-                 web/ (Next.js + Tailwind + react-chessboard)
-```
+![Kibitz architecture: Lichess and replays feed the relayer; the relayer opens, reports and settles markets in the r/kibitz realm, which checks every move with p/kibitz/chess; players bet from the web app with Adena, or straight from gnoweb](docs/img/architecture.svg)
+
+- **The game.** The relayer follows a live Lichess broadcast (or replays a famous game) and sees each new move.
+- **The chain.** For every move the realm opens a market on three legal candidates plus "something else", takes bets for 60 seconds, checks the reported move is legal with its own chess engine, and pays the winners after a 3-minute dispute window.
+- **The players.** They bet from the web app through Adena, or straight from gnoweb. Bet and payout history comes from the chain's tx-indexer, with links to gnoscan.
+- **Mainnet.** The relayer only runs while someone has the app open, within a rolling GNOT budget.
 
 ### One market per move
 
