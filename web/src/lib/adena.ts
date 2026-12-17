@@ -69,7 +69,15 @@ export async function existing(): Promise<string | null> {
 }
 
 /**
- * Calls a realm function. Storage deposits use the chain default ceiling.
+ * Storage deposit ceiling per call. Without one, Adena checks the wallet
+ * against the chain default (100 GNOT) and refuses with "Insufficient Fees".
+ * Measured: a first-ever bet stores ~5.9 KB (0.585 GNOT at 100 ugnot/byte),
+ * later bets ~2.7 KB (0.27 GNOT). The chain charges only what is used.
+ */
+const MAX_DEPOSIT: Record<string, number> = { Bet: 700_000, Claim: 300_000, SetName: 300_000 };
+
+/**
+ * Calls a realm function.
  * Gas price is 1 ugnot per 1000 gas, and the whole offered fee is charged,
  * so each call asks for ~2x its measured gas, not a blanket ceiling.
  */
@@ -81,7 +89,10 @@ export async function callRealm(caller: string, func: string, args: string[], se
   const res = await a.DoContract({
     messages: [{
       type: "/vm.m_call",
-      value: { caller, send: sendUgnot > 0 ? `${sendUgnot}ugnot` : "", pkg_path: config.realm, func, args },
+      value: {
+        caller, send: sendUgnot > 0 ? `${sendUgnot}ugnot` : "", pkg_path: config.realm, func, args,
+        max_deposit: `${MAX_DEPOSIT[func] ?? 1_000_000}ugnot`,
+      },
     }],
     gasFee: Math.ceil(gasWanted / 1000),
     gasWanted,
