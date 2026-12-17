@@ -7,6 +7,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import type { Game } from "@/lib/chain";
+import { config } from "@/lib/config";
 import { fetchSchedule, lastName, sameLabel, type Match } from "@/lib/schedule";
 
 const REFRESH_MS = 5 * 60_000;
@@ -51,16 +52,21 @@ function when(ts: number): string {
   return sameDay ? `Today ${time}` : `${d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })} ${time}`;
 }
 
-/** Google Calendar "add event" link for a match (no account data in it). */
+/**
+ * Google Calendar "add event" link for a match (no account data in it).
+ * Mainnet only: that's where real games get real-GNOT markets, so the
+ * reminder links straight to the mainnet app.
+ */
 function calendarUrl(m: Match): string {
   const fmt = (t: number) => new Date(t * 1000).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
   const who = m.white && m.black ? `${lastName(m.white)} vs ${lastName(m.black)}` : m.event;
-  const site = typeof window !== "undefined" ? window.location.origin : "";
+  const site = typeof window !== "undefined" ? `${window.location.origin}/?net=mainnet` : "";
   const q = new URLSearchParams({
     action: "TEMPLATE",
     text: `${who}: call the moves on Kibitz`,
     dates: `${fmt(m.startsAt)}/${fmt(m.startsAt + 5 * 3600)}`,
-    details: `${m.event} · ${m.round}. Bet on every move while it's played: ${site}`,
+    details: `${m.event} · ${m.round}. Call every move with GNOT on Gno.land mainnet while it's played: ${site}`,
+    location: site,
   });
   return `https://calendar.google.com/calendar/render?${q}`;
 }
@@ -147,7 +153,7 @@ function SoonRow({ m, now }: { m: Match; now: number }) {
           {started ? "Going live" : startsIn(m.startsAt - now)}
           {m.featured && <span className="truncate font-black normal-case tracking-normal text-gold">★ {m.featured}</span>}
         </span>
-        {!started ? (
+        {!started && config.real ? (
           <a href={calendarUrl(m)} target="_blank" rel="noreferrer" title="Add to Google Calendar"
             className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold text-white/80 hover:bg-gold hover:text-black">+ Calendar</a>
         ) : (
