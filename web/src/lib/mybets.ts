@@ -56,7 +56,7 @@ async function betEvents(addr: string, type: "BetPlaced" | "Claimed" = "BetPlace
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ query: QUERY, variables: { realm: config.realm, addr, type } }),
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(25_000), // the mainnet indexer often takes ~7 s
   });
   if (!res.ok) throw new Error(`indexer HTTP ${res.status}`);
   const body = await res.json();
@@ -115,6 +115,9 @@ export function useMyBets(addr: string | null, games: Game[], onSettled?: (b: My
     paidRef.current = onPaid;
   });
   const feeBps = useRef<number | null>(null);
+  // Payout txs found so far: a slow or failed indexer query must not turn a
+  // paid bet back into "payout pending".
+  const payTxs = useRef(new Map<number, string>());
 
   const load = useCallback(async (a: string) => {
     // Payout links are a nice-to-have: an indexer hiccup there must not hide the bets.
@@ -128,7 +131,7 @@ export function useMyBets(addr: string | null, games: Game[], onSettled?: (b: My
       if (!cur.txs.includes(e.hash)) cur.txs.push(e.hash);
       byMarket.set(e.market, cur);
     }
-    const payTx = new Map<number, string>();
+    const payTx = payTxs.current;
     for (const e of paid ?? []) if (!payTx.has(e.market)) payTx.set(e.market, e.hash);
     const ids = [...byMarket.keys()];
     const markets = new Map<number, Market>();
@@ -194,6 +197,7 @@ export function useMyBets(addr: string | null, games: Game[], onSettled?: (b: My
   useEffect(() => {
     known.current = null;
     knownPaid.current = null;
+    payTxs.current = new Map();
     if (!addr) return;
     const run = () => load(addr).catch((e) =>
       setState((s) => ({ addr, bets: s?.addr === addr ? s.bets : null, error: (e as Error).message })));
