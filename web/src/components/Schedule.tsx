@@ -56,16 +56,38 @@ function when(ts: number): string {
  * Google Calendar "add event" link for a match (no account data in it).
  * Mainnet only: that's where real games get real-GNOT markets, so the
  * reminder links straight to the mainnet app.
+ *
+ * A template link can't carry an image or a colour, so the event stands out
+ * with what it can carry: an emoji-led title and a formatted description
+ * (Google renders <b>, <i>, <br>, <a>, <ul>/<li> there).
  */
 function calendarUrl(m: Match): string {
   const fmt = (t: number) => new Date(t * 1000).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
-  const who = m.white && m.black ? `${lastName(m.white)} vs ${lastName(m.black)}` : m.event;
+  const paired = !!(m.white && m.black);
+  const who = paired ? `${lastName(m.white!)} vs ${lastName(m.black!)}` : m.event;
   const site = typeof window !== "undefined" ? `${window.location.origin}/?net=mainnet` : "";
+  const elo = (e?: number) => (e ? ` (${e})` : "");
+  const players = paired
+    ? `<b>${m.white}</b>${elo(m.whiteElo)} <i>vs</i> <b>${m.black}</b>${elo(m.blackElo)}`
+    : m.players ? `with ${m.players}` : "";
+  const details = [
+    `<b>♟️ KIBITZ · CALL THE NEXT MOVE</b>`,
+    ``,
+    `🏆 <b>${m.event}</b> · ${m.round}${m.featured ? ` · ★ ${m.featured}` : ""}`,
+    players ? `⚔️ ${players}` : null,
+    ``,
+    `Every move of this game is its own 60-second market on Gno.land:`,
+    `<ul><li>👀 Watch the board, live from the broadcast</li><li>🎯 Call the move before it's played</li><li>💰 Right? Split the pot with everyone who saw it</li></ul>`,
+    `👉 <a href="${site}"><b>Open Kibitz and play</b></a>`,
+    ``,
+    `<i>Every move is checked for legality on chain, and winners are paid automatically.</i>`,
+    `📺 Follow on Lichess: <a href="${m.url}">${m.url}</a>`,
+  ].filter((l) => l !== null).join("<br>");
   const q = new URLSearchParams({
     action: "TEMPLATE",
-    text: `${who}: call the moves on Kibitz`,
+    text: `♟️ ${who} · Call the next move on Kibitz`,
     dates: `${fmt(m.startsAt)}/${fmt(m.startsAt + 5 * 3600)}`,
-    details: `${m.event} · ${m.round}. Call every move with GNOT on Gno.land mainnet while it's played: ${site}`,
+    details,
     location: site,
   });
   return `https://calendar.google.com/calendar/render?${q}`;
